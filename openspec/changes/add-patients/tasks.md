@@ -66,7 +66,7 @@
   Verify with a Vitest test that a practitioner sees no "New patient" button, and by hand against the dev stack that searching by name, number, phone and date of birth works.
 - [ ] 4.3 Build the create dialog with Zod validation matching the API, and the duplicate flow: show matches with links on 409, then "This is a different person" resubmits with confirmation. Verify with a Vitest test of the form validation and the duplicate flow using a mocked 409, and by hand by creating a duplicate of a seeded patient.
 - [ ] 4.4 Build `/patients/$patientId`: a header with number, name and age, the detail view, and an edit form, archive and restore with `patients:manage`. Verify with a Vitest test that a practitioner sees no edit controls, and by hand that editing, archiving and restoring all work and appear in Settings → Audit log.
-- [ ] 4.5 Update `README.md` and `PROGRESS.md`:
+- [ ] 4.5 Update `README.md`:
   - the Patients screens, permissions and seed patients;
   - read auditing;
   - the reminder that `add-mfa` must land before real patient data.

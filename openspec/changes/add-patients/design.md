@@ -141,7 +141,7 @@ One pair shares first name, last name and date of birth (the second created with
 
 ## Risks / Trade-offs
 
-- **[No MFA yet]** A stolen password exposes every patient. → Use demo data only. `add-mfa` must be merged before real patient data, and PROGRESS.md keeps this as an open item.
+- **[No MFA yet]** A stolen password exposes every patient. → Use demo data only. `add-mfa` must be merged before real patient data, and the README's "Status and roadmap" section keeps this as an open item.
 - **[Audit volume]** Every search keystroke could write an audit row. → The UI debounces search (300 ms) and doesn't refetch on focus. An audit row per settled search is acceptable and is useful for spotting people browsing records they shouldn't.
 - **[Search quality]** Prefix-only name search misses typos and middle-of-name matches. → It's documented as MVP. `pg_trgm` or phonetic matching can be added later without changing the API.
 - **[Duplicate race]** Two simultaneous creates of the same person both succeed (P4). → Merging duplicates is a planned follow-up.
