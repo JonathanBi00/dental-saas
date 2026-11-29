@@ -16,7 +16,7 @@ function HomePage() {
       <h1 className="text-2xl font-semibold tracking-tight">Welcome, {session.user.name}</h1>
       <p className="text-muted-foreground">
         You're signed in to {membership?.organisation_name}
-        {session.role && <> as {ROLE_LABELS[session.role]}</>}. Patients, appointments and the rest of the
+        {session.role && <> as {ROLE_LABELS[session.role]}</>}. Appointments, charting, billing and the rest of the
         practice features arrive in later releases.
       </p>
     </div>

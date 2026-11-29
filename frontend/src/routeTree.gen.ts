@@ -15,6 +15,8 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as InviteTokenRouteImport } from './routes/invite.$token'
 import { Route as ResetPasswordTokenRouteImport } from './routes/reset-password.$token'
+import { Route as AppPatientsIndexRouteImport } from './routes/_app/patients/index'
+import { Route as AppPatientsPatientIdRouteImport } from './routes/_app/patients/$patientId'
 import { Route as AppSettingsAuditRouteImport } from './routes/_app/settings/audit'
 import { Route as AppSettingsLocationsRouteImport } from './routes/_app/settings/locations'
 import { Route as AppSettingsUsersRouteImport } from './routes/_app/settings/users'
@@ -48,6 +50,16 @@ const ResetPasswordTokenRoute = ResetPasswordTokenRouteImport.update({
   path: '/reset-password/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppPatientsIndexRoute = AppPatientsIndexRouteImport.update({
+  id: '/patients/',
+  path: '/patients/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPatientsPatientIdRoute = AppPatientsPatientIdRouteImport.update({
+  id: '/patients/$patientId',
+  path: '/patients/$patientId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsAuditRoute = AppSettingsAuditRouteImport.update({
   id: '/settings/audit',
   path: '/settings/audit',
@@ -70,9 +82,11 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/invite/$token': typeof InviteTokenRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
+  '/patients/$patientId': typeof AppPatientsPatientIdRoute
   '/settings/audit': typeof AppSettingsAuditRoute
   '/settings/locations': typeof AppSettingsLocationsRoute
   '/settings/users': typeof AppSettingsUsersRoute
+  '/patients/': typeof AppPatientsIndexRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
@@ -80,9 +94,11 @@ export interface FileRoutesByTo {
   '/invite/$token': typeof InviteTokenRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/': typeof AppIndexRoute
+  '/patients/$patientId': typeof AppPatientsPatientIdRoute
   '/settings/audit': typeof AppSettingsAuditRoute
   '/settings/locations': typeof AppSettingsLocationsRoute
   '/settings/users': typeof AppSettingsUsersRoute
+  '/patients': typeof AppPatientsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -92,9 +108,11 @@ export interface FileRoutesById {
   '/invite/$token': typeof InviteTokenRoute
   '/reset-password/$token': typeof ResetPasswordTokenRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/patients/$patientId': typeof AppPatientsPatientIdRoute
   '/_app/settings/audit': typeof AppSettingsAuditRoute
   '/_app/settings/locations': typeof AppSettingsLocationsRoute
   '/_app/settings/users': typeof AppSettingsUsersRoute
+  '/_app/patients/': typeof AppPatientsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -104,9 +122,11 @@ export interface FileRouteTypes {
     | '/login'
     | '/invite/$token'
     | '/reset-password/$token'
+    | '/patients/$patientId'
     | '/settings/audit'
     | '/settings/locations'
     | '/settings/users'
+    | '/patients/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -114,9 +134,11 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/reset-password/$token'
     | '/'
+    | '/patients/$patientId'
     | '/settings/audit'
     | '/settings/locations'
     | '/settings/users'
+    | '/patients'
   id:
     | '__root__'
     | '/_app'
@@ -125,9 +147,11 @@ export interface FileRouteTypes {
     | '/invite/$token'
     | '/reset-password/$token'
     | '/_app/'
+    | '/_app/patients/$patientId'
     | '/_app/settings/audit'
     | '/_app/settings/locations'
     | '/_app/settings/users'
+    | '/_app/patients/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -182,6 +206,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ResetPasswordTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/patients/': {
+      id: '/_app/patients/'
+      path: '/patients'
+      fullPath: '/patients/'
+      preLoaderRoute: typeof AppPatientsIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/patients/$patientId': {
+      id: '/_app/patients/$patientId'
+      path: '/patients/$patientId'
+      fullPath: '/patients/$patientId'
+      preLoaderRoute: typeof AppPatientsPatientIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/audit': {
       id: '/_app/settings/audit'
       path: '/settings/audit'
@@ -208,16 +246,20 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppIndexRoute: typeof AppIndexRoute
+  AppPatientsPatientIdRoute: typeof AppPatientsPatientIdRoute
   AppSettingsAuditRoute: typeof AppSettingsAuditRoute
   AppSettingsLocationsRoute: typeof AppSettingsLocationsRoute
   AppSettingsUsersRoute: typeof AppSettingsUsersRoute
+  AppPatientsIndexRoute: typeof AppPatientsIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
   AppIndexRoute: AppIndexRoute,
+  AppPatientsPatientIdRoute: AppPatientsPatientIdRoute,
   AppSettingsAuditRoute: AppSettingsAuditRoute,
   AppSettingsLocationsRoute: AppSettingsLocationsRoute,
   AppSettingsUsersRoute: AppSettingsUsersRoute,
+  AppPatientsIndexRoute: AppPatientsIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

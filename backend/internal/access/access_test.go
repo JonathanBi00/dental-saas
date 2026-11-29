@@ -13,15 +13,17 @@ import (
 
 var allPermissions = []access.Permission{
 	access.PermLocationsRead, access.PermLocationsManage, access.PermMembersManage, access.PermAuditRead,
+	access.PermPatientsRead, access.PermPatientsManage,
 }
 
-// Task 5.1 / access-control spec "Foundation permission matrix".
+// Task 5.1 / access-control spec "Foundation permission matrix", and
+// add-patients task 1.2 / access-control spec "Patient permissions".
 func TestPermissionMatrix(t *testing.T) {
 	matrix := map[access.Role][]access.Permission{
 		access.RoleOwner:        allPermissions,
 		access.RoleAdmin:        allPermissions,
-		access.RolePractitioner: {access.PermLocationsRead},
-		access.RoleFrontDesk:    {access.PermLocationsRead},
+		access.RolePractitioner: {access.PermLocationsRead, access.PermPatientsRead},
+		access.RoleFrontDesk:    {access.PermLocationsRead, access.PermPatientsRead, access.PermPatientsManage},
 	}
 	if len(access.RolePermissions) != len(matrix) {
 		t.Errorf("RolePermissions has %d roles, want %d", len(access.RolePermissions), len(matrix))
@@ -50,6 +52,19 @@ func TestPermissionMatrix(t *testing.T) {
 		}
 		if got := p.Permissions(); !slices.Equal(got, wantNames) {
 			t.Errorf("%s: Permissions() = %v, want %v", role, got, wantNames)
+		}
+	}
+}
+
+// access-control spec "Patient permissions": every role reads patients, practitioners can't manage them.
+func TestPatientPermissions(t *testing.T) {
+	for _, role := range []access.Role{access.RoleOwner, access.RoleAdmin, access.RolePractitioner, access.RoleFrontDesk} {
+		p := access.Principal{UserID: uuid.New(), OrgID: uuid.New(), Role: role}
+		if !p.Can(access.PermPatientsRead) {
+			t.Errorf("%s cannot read patients", role)
+		}
+		if want := role != access.RolePractitioner; p.Can(access.PermPatientsManage) != want {
+			t.Errorf("%s can manage patients = %v, want %v", role, !want, want)
 		}
 	}
 }

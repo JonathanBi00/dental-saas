@@ -19,6 +19,7 @@ import (
 	"dentalsaas/internal/api"
 	"dentalsaas/internal/auditlog"
 	"dentalsaas/internal/identity"
+	"dentalsaas/internal/patients"
 	"dentalsaas/internal/platform/config"
 	"dentalsaas/internal/platform/db"
 	"dentalsaas/internal/platform/mail"
@@ -101,6 +102,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 		Tenancy:        tenancy.New(pool),
 		Members:        &access.MemberService{DB: pool},
 		Audit:          &auditlog.Service{DB: pool},
+		Patients:       patients.New(pool),
 		AllowedOrigins: allowedOrigins(cfg),
 	})
 

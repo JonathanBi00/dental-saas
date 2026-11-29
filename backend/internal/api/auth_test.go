@@ -62,7 +62,7 @@ func TestLoginSetsCookieAndReturnsSession(t *testing.T) {
 	if s.Role == nil || *s.Role != "owner" {
 		t.Errorf("role = %v, want owner", s.Role)
 	}
-	wantPerms := []string{"locations:read", "locations:manage", "members:manage", "audit:read"}
+	wantPerms := []string{"locations:read", "locations:manage", "members:manage", "audit:read", "patients:read", "patients:manage"}
 	if !slices.Equal(s.Permissions, wantPerms) {
 		t.Errorf("permissions = %v, want %v", s.Permissions, wantPerms)
 	}
@@ -430,8 +430,9 @@ func TestSwitchOrganisation(t *testing.T) {
 	testdb.SetOrgStatus(t, h.env.Pool, orgB, "active")
 
 	// A valid switch changes role and permissions and clears the active location.
+	// add-patients: access-control spec "Session lists patient permissions" for a front_desk member.
 	expect(t, switchTo(orgB), http.StatusOK, &s)
-	if s.Role == nil || *s.Role != "front_desk" || !slices.Equal(s.Permissions, []string{"locations:read"}) {
+	if s.Role == nil || *s.Role != "front_desk" || !slices.Equal(s.Permissions, []string{"locations:read", "patients:read", "patients:manage"}) {
 		t.Errorf("after switching to B: role = %v, permissions = %v", s.Role, s.Permissions)
 	}
 	assertActive("after switching to B", orgB, nil)

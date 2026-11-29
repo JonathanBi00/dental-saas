@@ -24,6 +24,7 @@ tags:
   - name: members
   - name: invitations
   - name: audit
+  - name: patients
 
 paths:
   # ---------------------------------------------------------------- auth
@@ -393,6 +394,126 @@ paths:
               schema: { $ref: '#/components/schemas/AuditEventList' }
         default: { $ref: '#/components/responses/Problem' }
 
+  # ------------------------------------------------------------ patients
+  # Every response that returns patients writes an audit entry (patient.viewed / patient.listed).
+  /patients:
+    get:
+      operationId: listPatients
+      tags: [patients]
+      summary: List or search the organisation's patients
+      description: |
+        Ordered by last name, first name and id. `q` matches a patient number exactly, a date of
+        birth (YYYY-MM-DD) exactly, phone digits (6 or more digits), or the start of the first,
+        last or preferred name, ignoring case. `q` cannot be combined with `updated_since`.
+        Patients are organisation-wide: location restrictions do not limit this list.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/UpdatedSince'
+        - name: q
+          in: query
+          description: Search term
+          schema: { type: string }
+        - name: home_location_id
+          in: query
+          description: Only patients with this home location
+          schema: { type: string, format: uuid }
+        - name: include_archived
+          in: query
+          description: Include archived patients (ignored with updated_since, which always includes them)
+          schema: { type: boolean, default: false }
+      responses:
+        '200':
+          description: A page of patients
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatientList' }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createPatient
+      tags: [patients]
+      summary: Register a patient
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientCreate' }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        '409':
+          description: |
+            Possible duplicate: an active patient has the same first name, last name and date of
+            birth. Resend with `confirm_not_duplicate: true` to create anyway.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/PossibleDuplicateProblem' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /patients/{patientId}:
+    parameters:
+      - { name: patientId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: getPatient
+      tags: [patients]
+      responses:
+        '200':
+          description: The patient
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        default: { $ref: '#/components/responses/Problem' }
+    patch:
+      operationId: updatePatient
+      tags: [patients]
+      summary: Change patient fields
+      description: Omitted fields are unchanged; `null` clears a field. Required fields cannot be cleared and the patient number cannot be changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PatientUpdate' }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /patients/{patientId}/archive:
+    parameters:
+      - { name: patientId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: archivePatient
+      tags: [patients]
+      summary: Archive a patient (an already archived patient is returned unchanged)
+      responses:
+        '200':
+          description: Archived
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /patients/{patientId}/restore:
+    parameters:
+      - { name: patientId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      operationId: restorePatient
+      tags: [patients]
+      summary: Restore an archived patient (an active patient is returned unchanged)
+      responses:
+        '200':
+          description: Restored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patient' }
+        default: { $ref: '#/components/responses/Problem' }
+
 components:
   securitySchemes:
     cookieAuth:
@@ -701,3 +822,227 @@ components:
           type: array
           items: { $ref: '#/components/schemas/AuditEvent' }
         next_cursor: { type: string, nullable: true }
+
+    # patients
+    PatientSex:
+      type: string
+      enum: [female, male, other, not_stated]
+      x-enum-varnames: [SexFemale, SexMale, SexOther, SexNotStated]
+    AustralianState:
+      type: string
+      description: Empty when not recorded
+      enum: ['', NSW, VIC, QLD, WA, SA, TAS, ACT, NT]
+      x-enum-varnames: [StateNone, StateNSW, StateVIC, StateQLD, StateWA, StateSA, StateTAS, StateACT, StateNT]
+    Patient:
+      type: object
+      required:
+        - id
+        - patient_number
+        - title
+        - first_name
+        - middle_names
+        - last_name
+        - preferred_name
+        - date_of_birth
+        - sex
+        - mobile_phone
+        - home_phone
+        - email
+        - address_line1
+        - address_line2
+        - suburb
+        - state
+        - postcode
+        - home_location_id
+        - archived_at
+        - created_at
+        - updated_at
+      properties:
+        id: { type: string, format: uuid }
+        patient_number: { type: integer, description: 'Unique within the organisation, from 1001; never changes or is reused' }
+        title: { type: string }
+        first_name: { type: string }
+        middle_names: { type: string }
+        last_name: { type: string }
+        preferred_name: { type: string }
+        date_of_birth: { type: string, format: date }
+        sex: { $ref: '#/components/schemas/PatientSex' }
+        mobile_phone: { type: string }
+        home_phone: { type: string }
+        email: { type: string }
+        address_line1: { type: string }
+        address_line2: { type: string }
+        suburb: { type: string }
+        state: { $ref: '#/components/schemas/AustralianState' }
+        postcode: { type: string }
+        home_location_id: { type: string, format: uuid, nullable: true }
+        archived_at: { type: string, format: date-time, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PatientCreate:
+      type: object
+      required: [last_name, date_of_birth]
+      properties:
+        title: { type: string }
+        first_name: { type: string }
+        middle_names: { type: string }
+        last_name: { type: string }
+        preferred_name: { type: string }
+        # Decoded as a string so a missing or malformed date is a 422 on this field, not a 400.
+        date_of_birth: { type: string, format: date, x-go-type: string }
+        sex: { $ref: '#/components/schemas/PatientSex' }
+        mobile_phone: { type: string, description: 'Digits, spaces, brackets, hyphens and a leading +' }
+        home_phone: { type: string, description: 'Digits, spaces, brackets, hyphens and a leading +' }
+        email: { type: string }
+        address_line1: { type: string }
+        address_line2: { type: string }
+        suburb: { type: string }
+        state: { $ref: '#/components/schemas/AustralianState' }
+        postcode: { type: string, description: Four digits }
+        home_location_id: { type: string, format: uuid, nullable: true }
+        confirm_not_duplicate:
+          type: boolean
+          default: false
+          description: Create even if an active patient has the same name and date of birth
+    # Each property distinguishes "absent" (unchanged) from null (cleared), hence nullable.Nullable.
+    PatientUpdate:
+      type: object
+      properties:
+        title:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        first_name:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        middle_names:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        last_name:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        preferred_name:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        date_of_birth:
+          type: string
+          format: date
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        sex:
+          type: string
+          enum: [female, male, other, not_stated, null]
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        mobile_phone:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        home_phone:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        email:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        address_line1:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        address_line2:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        suburb:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        state:
+          type: string
+          enum: ['', NSW, VIC, QLD, WA, SA, TAS, ACT, NT, null]
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        postcode:
+          type: string
+          nullable: true
+          x-go-type: 'nullable.Nullable[string]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        home_location_id:
+          type: string
+          format: uuid
+          nullable: true
+          x-go-type: 'nullable.Nullable[openapi_types.UUID]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+        patient_number:
+          type: integer
+          description: Never accepted; sending it is a 422. Listed so the rejection is explicit.
+          nullable: true
+          x-go-type: 'nullable.Nullable[int]'
+          x-go-type-import: { path: github.com/oapi-codegen/nullable }
+          x-go-type-skip-optional-pointer: true
+    PatientList:
+      type: object
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Patient' }
+        next_cursor: { type: string, nullable: true }
+        sync_until:
+          type: string
+          format: date-time
+          description: Present when updated_since was given; use as the next updated_since.
+    PatientMatch:
+      type: object
+      required: [id, patient_number, first_name, last_name, date_of_birth]
+      properties:
+        id: { type: string, format: uuid }
+        patient_number: { type: integer }
+        first_name: { type: string }
+        last_name: { type: string }
+        date_of_birth: { type: string, format: date }
+    PossibleDuplicateProblem:
+      description: 'Problem with type `/problems/possible-duplicate`'
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [matches]
+          properties:
+            matches:
+              type: array
+              items: { $ref: '#/components/schemas/PatientMatch' }

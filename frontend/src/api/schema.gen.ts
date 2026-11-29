@@ -335,6 +335,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/patients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List or search the organisation's patients
+         * @description Ordered by last name, first name and id. `q` matches a patient number exactly, a date of
+         *     birth (YYYY-MM-DD) exactly, phone digits (6 or more digits), or the start of the first,
+         *     last or preferred name, ignoring case. `q` cannot be combined with `updated_since`.
+         *     Patients are organisation-wide: location restrictions do not limit this list.
+         */
+        get: operations["listPatients"];
+        put?: never;
+        /** Register a patient */
+        post: operations["createPatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/patients/{patientId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        get: operations["getPatient"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change patient fields
+         * @description Omitted fields are unchanged; `null` clears a field. Required fields cannot be cleared and the patient number cannot be changed.
+         */
+        patch: operations["updatePatient"];
+        trace?: never;
+    };
+    "/patients/{patientId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Archive a patient (an already archived patient is returned unchanged) */
+        post: operations["archivePatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/patients/{patientId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived patient (an active patient is returned unchanged) */
+        post: operations["restorePatient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -548,6 +632,117 @@ export interface components {
         AuditEventList: {
             items: components["schemas"]["AuditEvent"][];
             next_cursor: string | null;
+        };
+        /** @enum {string} */
+        PatientSex: "female" | "male" | "other" | "not_stated";
+        /**
+         * @description Empty when not recorded
+         * @enum {string}
+         */
+        AustralianState: "" | "NSW" | "VIC" | "QLD" | "WA" | "SA" | "TAS" | "ACT" | "NT";
+        Patient: {
+            /** Format: uuid */
+            id: string;
+            /** @description Unique within the organisation, from 1001; never changes or is reused */
+            patient_number: number;
+            title: string;
+            first_name: string;
+            middle_names: string;
+            last_name: string;
+            preferred_name: string;
+            /** Format: date */
+            date_of_birth: string;
+            sex: components["schemas"]["PatientSex"];
+            mobile_phone: string;
+            home_phone: string;
+            email: string;
+            address_line1: string;
+            address_line2: string;
+            suburb: string;
+            state: components["schemas"]["AustralianState"];
+            postcode: string;
+            /** Format: uuid */
+            home_location_id: string | null;
+            /** Format: date-time */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        PatientCreate: {
+            title?: string;
+            first_name?: string;
+            middle_names?: string;
+            last_name: string;
+            preferred_name?: string;
+            /** Format: date */
+            date_of_birth: string;
+            sex?: components["schemas"]["PatientSex"];
+            /** @description Digits, spaces, brackets, hyphens and a leading + */
+            mobile_phone?: string;
+            /** @description Digits, spaces, brackets, hyphens and a leading + */
+            home_phone?: string;
+            email?: string;
+            address_line1?: string;
+            address_line2?: string;
+            suburb?: string;
+            state?: components["schemas"]["AustralianState"];
+            /** @description Four digits */
+            postcode?: string;
+            /** Format: uuid */
+            home_location_id?: string | null;
+            /**
+             * @description Create even if an active patient has the same name and date of birth
+             * @default false
+             */
+            confirm_not_duplicate: boolean;
+        };
+        PatientUpdate: {
+            title?: string | null;
+            first_name?: string | null;
+            middle_names?: string | null;
+            last_name?: string | null;
+            preferred_name?: string | null;
+            /** Format: date */
+            date_of_birth?: string | null;
+            /** @enum {string|null} */
+            sex?: "female" | "male" | "other" | "not_stated" | null;
+            mobile_phone?: string | null;
+            home_phone?: string | null;
+            email?: string | null;
+            address_line1?: string | null;
+            address_line2?: string | null;
+            suburb?: string | null;
+            /** @enum {string|null} */
+            state?: "" | "NSW" | "VIC" | "QLD" | "WA" | "SA" | "TAS" | "ACT" | "NT" | null;
+            postcode?: string | null;
+            /** Format: uuid */
+            home_location_id?: string | null;
+            /** @description Never accepted; sending it is a 422. Listed so the rejection is explicit. */
+            patient_number?: number | null;
+        };
+        PatientList: {
+            items: components["schemas"]["Patient"][];
+            next_cursor: string | null;
+            /**
+             * Format: date-time
+             * @description Present when updated_since was given; use as the next updated_since.
+             */
+            sync_until?: string;
+        };
+        PatientMatch: {
+            /** Format: uuid */
+            id: string;
+            patient_number: number;
+            first_name: string;
+            last_name: string;
+            /** Format: date */
+            date_of_birth: string;
+        };
+        /** @description Problem with type `/problems/possible-duplicate` */
+        PossibleDuplicateProblem: components["schemas"]["Problem"] & {
+            matches: components["schemas"]["PatientMatch"][];
         };
     };
     responses: {
@@ -1121,6 +1316,173 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEventList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPatients: {
+        parameters: {
+            query?: {
+                /** @description Page size (default 50, max 200) */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque cursor from a previous page's next_cursor */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Return records created, changed or archived after this time, in modification order */
+                updated_since?: components["parameters"]["UpdatedSince"];
+                /** @description Search term */
+                q?: string;
+                /** @description Only patients with this home location */
+                home_location_id?: string;
+                /** @description Include archived patients (ignored with updated_since, which always includes them) */
+                include_archived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of patients */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientCreate"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Patient"];
+                };
+            };
+            /**
+             * @description Possible duplicate: an active patient has the same first name, last name and date of
+             *     birth. Resend with `confirm_not_duplicate: true` to create anyway.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PossibleDuplicateProblem"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The patient */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Patient"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    updatePatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Patient"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    archivePatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Archived */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Patient"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    restorePatient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                patientId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Restored */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Patient"];
                 };
             };
             default: components["responses"]["Problem"];

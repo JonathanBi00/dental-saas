@@ -133,3 +133,24 @@ func TestSameOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestProblemExtensionsAreWritten(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteError(w, r, apperr.Conflict("possible-duplicate", "dup").
+			WithExtension("matches", []map[string]any{{"patient_number": 1001}}).
+			WithExtension("status", "ignored"))
+	})
+	rec := httptest.NewRecorder()
+	httpx.Chain(h, httpx.RequestMeta).ServeHTTP(rec, httptest.NewRequest("POST", "/x", nil))
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body["type"] != "/problems/possible-duplicate" || body["status"] != float64(409) {
+		t.Fatalf("standard members wrong or overridden: %v", body)
+	}
+	m, ok := body["matches"].([]any)
+	if !ok || len(m) != 1 {
+		t.Fatalf("matches = %v, want one entry", body["matches"])
+	}
+}

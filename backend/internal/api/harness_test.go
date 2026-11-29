@@ -23,6 +23,7 @@ import (
 	"dentalsaas/internal/api/gen"
 	"dentalsaas/internal/auditlog"
 	"dentalsaas/internal/identity"
+	"dentalsaas/internal/patients"
 	"dentalsaas/internal/platform/httpx"
 	"dentalsaas/internal/platform/mail"
 	"dentalsaas/internal/platform/testdb"
@@ -67,10 +68,13 @@ func newHarness(t *testing.T) *harness {
 	ident.Now = h.clock.Now
 	ten := tenancy.New(env.Pool)
 	ten.Now = h.clock.Now
+	pat := patients.New(env.Pool)
+	pat.Now = h.clock.Now
 
 	h.srv = httptest.NewServer(api.NewHandler(api.Deps{
 		DB: env.Pool, Identity: ident, Tenancy: ten,
 		Members: &access.MemberService{DB: env.Pool}, Audit: &auditlog.Service{DB: env.Pool},
+		Patients:       pat,
 		AllowedOrigins: []string{appOrigin},
 	}))
 	t.Cleanup(h.srv.Close)
