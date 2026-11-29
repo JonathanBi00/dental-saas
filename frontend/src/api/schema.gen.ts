@@ -473,6 +473,7 @@ export interface components {
             status: "active" | "deactivated";
         };
         SessionInfo: {
+            mfa_status: components["schemas"]["MfaStatus"];
             user: components["schemas"]["UserSummary"];
             memberships: components["schemas"]["MembershipSummary"][];
             /** Format: uuid */
@@ -484,6 +485,12 @@ export interface components {
             permissions: string[];
             accessible_location_ids: string[];
         };
+        /**
+         * @description Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+         *     no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+         * @enum {string}
+         */
+        MfaStatus: "setup_required" | "verification_required" | "verified";
         InvitationPreview: {
             organisation_name: string;
             email: string;
@@ -739,6 +746,13 @@ export interface components {
             last_name: string;
             /** Format: date */
             date_of_birth: string;
+        };
+        /**
+         * @description Problem with type `/problems/mfa-required` (401). The session exists but its second
+         *     factor isn't verified yet; `mfa_status` says which step the client should show.
+         */
+        MfaRequiredProblem: components["schemas"]["Problem"] & {
+            mfa_status: components["schemas"]["MfaStatus"];
         };
         /** @description Problem with type `/problems/possible-duplicate` */
         PossibleDuplicateProblem: components["schemas"]["Problem"] & {

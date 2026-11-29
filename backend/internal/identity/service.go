@@ -23,7 +23,9 @@ const (
 	CookieName      = "ds_session"
 	IdleTimeout     = 60 * time.Minute
 	AbsoluteTimeout = 12 * time.Hour
-	touchInterval   = time.Minute
+	// A session waiting for its second factor lasts this long, whatever its activity.
+	PendingTimeout = 10 * time.Minute
+	touchInterval  = time.Minute
 
 	maxFailedLogins = 5
 	failureWindow   = 15 * time.Minute
@@ -122,22 +124,63 @@ func findInvitation(ctx context.Context, tx *db.Tx, token string) (*invitationRe
 
 // --------------------------------------------------------------------- sessions
 
+// MFA states of a session (add-mfa design D1). Anything but MFAVerified is a pending session.
+const (
+	MFASetupRequired        = "setup_required"
+	MFAVerificationRequired = "verification_required"
+	MFAVerified             = "verified"
+)
+
+// createSession starts a pending session for userID: every sign-in path goes through the
+// second factor, so there is no way to create a full session directly.
 func (s *Service) createSession(ctx context.Context, tx *db.Tx, userID uuid.UUID, activeOrg *uuid.UUID) (string, error) {
+	state, err := s.mfaStateFor(ctx, tx, userID)
+	if err != nil {
+		return "", err
+	}
 	token, hash := ids.NewToken()
 	now := s.Now()
 	meta := reqctx.From(ctx)
-	_, err := tx.CreateSession(ctx, store.CreateSessionParams{
+	_, err = tx.CreateSession(ctx, store.CreateSessionParams{
 		ID: ids.New(), TokenHash: hash, UserID: userID, ActiveOrgID: activeOrg,
-		Ip: meta.IP, UserAgent: meta.UserAgent, CreatedAt: now, ExpiresAt: now.Add(AbsoluteTimeout),
+		Ip: meta.IP, UserAgent: meta.UserAgent, CreatedAt: now, ExpiresAt: now.Add(PendingTimeout),
+		MfaState: state,
 	})
 	return token, err
+}
+
+// mfaStateFor says which second-factor step a new session for userID needs. It switches tx
+// to userID first, because MFA rows are visible only to their own user.
+func (s *Service) mfaStateFor(ctx context.Context, tx *db.Tx, userID uuid.UUID) (string, error) {
+	if err := tx.SetUser(ctx, userID); err != nil {
+		return "", err
+	}
+	m, err := tx.GetUserMFA(ctx, userID)
+	if db.IsNoRows(err) || (err == nil && m.EnabledAt == nil) {
+		return MFASetupRequired, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return MFAVerificationRequired, nil
+}
+
+// errMFARequired is a 401 for a pending session asking for anything but the MFA steps.
+// The cookie is kept: the client shows the step named by mfa_status.
+func errMFARequired(state string) error {
+	return apperr.New(apperr.KindUnauthorized, "mfa-required", "Finish signing in with your authenticator code.").
+		WithExtension("mfa_status", state)
 }
 
 // Authenticate resolves a session token to a Principal. It re-checks the active
 // organisation and membership on every call, so suspension and deactivation apply at once.
 // When needOrg is true, a request whose organisation context is unusable is rejected with 403;
 // otherwise the principal is returned without an organisation.
-func (s *Service) Authenticate(ctx context.Context, token string, needOrg bool) (access.Principal, error) {
+//
+// A pending session (second factor not yet verified) is refused with errMFARequired unless
+// allowPending is true, and then gets a principal with no organisation, so it can't reach
+// tenant data whatever the operation.
+func (s *Service) Authenticate(ctx context.Context, token string, needOrg, allowPending bool) (access.Principal, error) {
 	var p access.Principal
 	err := s.DB.InAuthTx(ctx, func(tx *db.Tx) error {
 		sess, err := tx.GetSessionByTokenHash(ctx, ids.HashToken(token))
@@ -150,6 +193,13 @@ func (s *Service) Authenticate(ctx context.Context, token string, needOrg bool) 
 		now := s.Now()
 		if sess.RevokedAt != nil || !now.Before(sess.ExpiresAt) || now.Sub(sess.LastSeenAt) > IdleTimeout {
 			return errSessionInvalid
+		}
+		if sess.MfaState != MFAVerified {
+			if !allowPending {
+				return errMFARequired(sess.MfaState)
+			}
+			p, err = s.pendingPrincipal(ctx, tx, sess)
+			return err
 		}
 		if now.Sub(sess.LastSeenAt) >= touchInterval {
 			if err := tx.TouchSession(ctx, store.TouchSessionParams{ID: sess.ID, LastSeenAt: now}); err != nil {
@@ -166,6 +216,21 @@ var errSessionInvalid = apperr.Unauthorized("Your session has expired. Please si
 
 // IsSessionInvalid reports whether err means the cookie should be cleared.
 func IsSessionInvalid(err error) bool { return err == errSessionInvalid }
+
+// pendingPrincipal is the caller for a session still waiting for its second factor: the user
+// only, never an organisation, even if the session has one to restore once verified.
+func (s *Service) pendingPrincipal(ctx context.Context, tx *db.Tx, sess store.Session) (access.Principal, error) {
+	if err := tx.SetUser(ctx, sess.UserID); err != nil {
+		return access.Principal{}, err
+	}
+	user, err := tx.GetUser(ctx, sess.UserID)
+	if err != nil {
+		return access.Principal{}, err
+	}
+	return access.Principal{
+		SessionID: sess.ID, UserID: user.ID, Email: user.Email, Name: user.Name, MFAPending: sess.MfaState,
+	}, nil
+}
 
 // principal builds the caller for a session inside tx (which it switches to the session's user
 // and organisation).
@@ -381,15 +446,24 @@ type SessionInfo struct {
 	Role                  *access.Role
 	Permissions           []string
 	AccessibleLocationIDs []uuid.UUID
+	MFAStatus             string // "setup_required", "verification_required" or "verified"
 }
 
 // Info describes the session for the client (user, memberships, permissions, locations).
 func (s *Service) Info(ctx context.Context, p access.Principal) (SessionInfo, error) {
-	info := SessionInfo{Permissions: p.Permissions(), AccessibleLocationIDs: []uuid.UUID{}}
+	info := SessionInfo{
+		Permissions: p.Permissions(), AccessibleLocationIDs: []uuid.UUID{},
+		Memberships: []store.ListUserMembershipsRow{}, MFAStatus: MFAVerified,
+	}
 	err := s.DB.InTenantTx(ctx, p.Tenant(), func(tx *db.Tx) error {
 		var err error
 		if info.User, err = tx.GetUser(ctx, p.UserID); err != nil {
 			return err
+		}
+		if p.MFAPending != "" {
+			// A pending session learns only who it is and which MFA step comes next.
+			info.MFAStatus = p.MFAPending
+			return nil
 		}
 		if info.Memberships, err = tx.ListUserMemberships(ctx, p.UserID); err != nil {
 			return err
@@ -415,7 +489,7 @@ func (s *Service) Info(ctx context.Context, p access.Principal) (SessionInfo, er
 
 // InfoForToken authenticates a fresh token (after sign-in) and describes it.
 func (s *Service) InfoForToken(ctx context.Context, token string) (SessionInfo, error) {
-	p, err := s.Authenticate(ctx, token, false)
+	p, err := s.Authenticate(ctx, token, false, true)
 	if err != nil {
 		return SessionInfo{}, err
 	}

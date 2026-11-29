@@ -25,6 +25,7 @@ import (
 	"dentalsaas/internal/identity"
 	"dentalsaas/internal/patients"
 	"dentalsaas/internal/platform/httpx"
+	"dentalsaas/internal/platform/ids"
 	"dentalsaas/internal/platform/mail"
 	"dentalsaas/internal/platform/testdb"
 	"dentalsaas/internal/tenancy"
@@ -193,11 +194,43 @@ func expectProblem(t *testing.T, r resp, status int, code string) httpx.Problem 
 	return p
 }
 
-func (c *client) login(t *testing.T, email, password string) gen.SessionInfo {
+// loginPassword does only the password step, leaving c with a pending session.
+func (c *client) loginPassword(t *testing.T, email, password string) gen.SessionInfo {
 	t.Helper()
 	var s gen.SessionInfo
 	expect(t, c.post("/api/v1/auth/login", map[string]string{"email": email, "password": password}), 200, &s)
 	return s
+}
+
+// login signs in fully: the password step, then the second factor.
+func (c *client) login(t *testing.T, email, password string) gen.SessionInfo {
+	t.Helper()
+	c.loginPassword(t, email, password)
+	c.completeMFA(t)
+	return c.session(t)
+}
+
+// enableMFA marks userID as having MFA set up, so their sign-ins ask for a code.
+// The secret is a placeholder: nothing decrypts it until the verify endpoint exists.
+func (h *harness) enableMFA(t *testing.T, userID uuid.UUID) {
+	t.Helper()
+	h.superuser(t, func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `INSERT INTO user_mfa (user_id, secret_ciphertext, enabled_at) VALUES ($1, '\x00', now())`, userID)
+		return err
+	})
+}
+
+// completeMFA turns c's pending session into a full one.
+// Stopgap until the verify endpoint exists (add-mfa task 3.3): it marks the session
+// verified directly instead of submitting a code.
+func (c *client) completeMFA(t *testing.T) {
+	t.Helper()
+	hash := ids.HashToken(c.sessionCookie())
+	c.h.superuser(t, func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `UPDATE sessions SET mfa_state = 'verified', expires_at = $2 WHERE token_hash = $1`,
+			hash, c.h.clock.Now().Add(identity.AbsoluteTimeout))
+		return err
+	})
 }
 
 // signedIn returns a client signed in as email (password testdb.Password).

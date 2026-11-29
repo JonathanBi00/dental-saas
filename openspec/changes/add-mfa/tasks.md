@@ -2,23 +2,23 @@
 
 ## 0. Before starting
 
-- [ ] 0.1 Check whether `add-reference-data` has merged. If it has, rebase onto `main` and keep `00007` as this change's migration number. If it hasn't, confirm `00005` is still unused and goose is configured to allow it to land later (design D3). Verify that `task migrate` runs all migrations in order on a fresh database.
+- [x] 0.1 Check whether `add-reference-data` has merged. If it has, rebase onto `main` and keep `00007` as this change's migration number. If it hasn't, confirm `00005` is still unused and goose is configured to allow it to land later (design D3). Verify that `task migrate` runs all migrations in order on a fresh database.
 
 ## 1. Schema, config and crypto
 
-- [ ] 1.1 Add migration `00007_mfa.sql` (design D1, D3). It contains:
-  - the `user_mfa` and `mfa_recovery_codes` tables, granted to `dental_auth` and not to `dental_app`;
+- [x] 1.1 Add migration `00007_mfa.sql` (design D1, D3). It contains:
+  - the `user_mfa` and `mfa_recovery_codes` tables, with `FORCE ROW LEVEL SECURITY` and a `user_id = app_user_id()` policy;
   - the `mfa_state` and `mfa_failures` columns on `sessions`;
   - revocation of every existing session.
 
-  Verify that `task migrate`, then `task migrate -- down`, then `task migrate` all succeed. Add a test that `dental_app` gets a permission error selecting from both new tables.
-- [ ] 1.2 Add `MFA_ENCRYPTION_KEY` to `internal/platform/config`, `.env.example` (fixed dev key, marked dev only) and the test harness. Verify that the API refuses to start when the key is missing or isn't 32 bytes, with a config unit test.
-- [ ] 1.3 Add AES-256-GCM secret encryption, with the user ID as additional data, and recovery-code generation and hashing (design D3). Verify with unit tests that a round trip works, a ciphertext fails to decrypt for another user ID, codes are 10 unique `xxxxx-xxxxx` values, and hashing ignores case and hyphens.
+  Verify that `task migrate`, then `task migrate -- down`, then `task migrate` all succeed. Add tests that, as `dental_app`, user A's rows in both tables are invisible and can't be inserted or updated with no user set or with user B set, and are visible with A set.
+- [x] 1.2 Add `MFA_ENCRYPTION_KEY` to `internal/platform/config`, `.env.example` (fixed dev key, marked dev only) and the test harness. Verify that the API refuses to start when the key is missing or isn't 32 bytes, with a config unit test.
+- [x] 1.3 Add AES-256-GCM secret encryption, with the user ID as additional data, and recovery-code generation and hashing (design D3). Verify with unit tests that a round trip works, a ciphertext fails to decrypt for another user ID, codes are 10 unique `xxxxx-xxxxx` values, and hashing ignores case and hyphens.
 
 ## 2. Pending sessions and sign in
 
-- [ ] 2.1 Add `mfa_status` to `SessionInfo` and the `/problems/mfa-required` problem type in `api/openapi.yaml` first, then run `task gen`. Verify that generation compiles.
-- [ ] 2.2 Make `Login` and `AcceptInvitation` create pending sessions (`setup_required` or `verification_required`, 10-minute expiry), and make `Authenticate` and the router allow only `pendingOps` for them (design D1). Verify with API tests for these scenarios in `specs/user-auth/spec.md`:
+- [x] 2.1 Add `mfa_status` to `SessionInfo` and the `/problems/mfa-required` problem type in `api/openapi.yaml` first, then run `task gen`. Verify that generation compiles.
+- [x] 2.2 Make `Login` and `AcceptInvitation` create pending sessions (`setup_required` or `verification_required`, 10-minute expiry), and make `Authenticate` and the router allow only `pendingOps` for them (design D1). Verify with API tests for these scenarios in `specs/user-auth/spec.md`:
   - "Successful sign in", "User without MFA signs in" and "Pending session cannot reach organisation data";
   - "Pending session can still sign out" and "Pending session expires";
   - "Accept an invitation as a new user" and "Accept an invitation as an existing user with MFA";

@@ -282,6 +282,7 @@ func toSessionInfo(i identity.SessionInfo) gen.SessionInfo {
 		ActiveLocationId:      i.ActiveLocationID,
 		Permissions:           i.Permissions,
 		AccessibleLocationIds: i.AccessibleLocationIDs,
+		MfaStatus:             gen.MfaStatus(i.MFAStatus),
 	}
 	for k, m := range i.Memberships {
 		out.Memberships[k] = gen.MembershipSummary{

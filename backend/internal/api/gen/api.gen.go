@@ -112,6 +112,27 @@ func (e MembershipSummaryStatus) Valid() bool {
 	}
 }
 
+// Defines values for MfaStatus.
+const (
+	SetupRequired        MfaStatus = "setup_required"
+	VerificationRequired MfaStatus = "verification_required"
+	Verified             MfaStatus = "verified"
+)
+
+// Valid indicates whether the value is a known member of the MfaStatus enum.
+func (e MfaStatus) Valid() bool {
+	switch e {
+	case SetupRequired:
+		return true
+	case VerificationRequired:
+		return true
+	case Verified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatientSex.
 const (
 	SexFemale    PatientSex = "female"
@@ -375,6 +396,10 @@ type MembershipSummaryOrganisationStatus string
 // MembershipSummaryStatus defines model for MembershipSummary.Status.
 type MembershipSummaryStatus string
 
+// MfaStatus Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+// no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+type MfaStatus string
+
 // PasswordResetComplete defines model for PasswordResetComplete.
 type PasswordResetComplete struct {
 	Password string `json:"password"`
@@ -520,9 +545,13 @@ type SessionInfo struct {
 	ActiveLocationId      *openapi_types.UUID  `json:"active_location_id"`
 	ActiveOrganisationId  *openapi_types.UUID  `json:"active_organisation_id"`
 	Memberships           []MembershipSummary  `json:"memberships"`
-	Permissions           []string             `json:"permissions"`
-	Role                  *SessionInfoRole     `json:"role"`
-	User                  UserSummary          `json:"user"`
+
+	// MfaStatus Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+	// no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+	MfaStatus   MfaStatus        `json:"mfa_status"`
+	Permissions []string         `json:"permissions"`
+	Role        *SessionInfoRole `json:"role"`
+	User        UserSummary      `json:"user"`
 }
 
 // SessionInfoRole defines model for SessionInfo.Role.

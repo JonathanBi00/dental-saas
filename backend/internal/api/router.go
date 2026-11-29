@@ -52,6 +52,16 @@ var sessionOps = map[string]bool{
 	"Logout":             true,
 }
 
+// pendingOps are the only operations a pending session (second factor not yet verified) may
+// call (add-mfa design D1). Anything else gets 401 /problems/mfa-required.
+var pendingOps = map[string]bool{
+	"GetSession":      true,
+	"Logout":          true,
+	"StartMfaSetup":   true,
+	"ConfirmMfaSetup": true,
+	"VerifyMfa":       true,
+}
+
 func NewHandler(d Deps) http.Handler {
 	mux := http.NewServeMux()
 
@@ -109,7 +119,7 @@ func (s *Server) authenticate(f gen.StrictHandlerFunc, op string) gen.StrictHand
 		if err != nil || c.Value == "" {
 			return nil, apperr.Unauthorized("Sign in required.")
 		}
-		p, err := s.d.Identity.Authenticate(ctx, c.Value, needOrg)
+		p, err := s.d.Identity.Authenticate(ctx, c.Value, needOrg, pendingOps[op])
 		if err != nil {
 			if identity.IsSessionInvalid(err) {
 				w.Header().Add("Set-Cookie", s.d.Identity.ClearCookie())

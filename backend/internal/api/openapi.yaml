@@ -627,7 +627,9 @@ components:
         - role
         - permissions
         - accessible_location_ids
+        - mfa_status
       properties:
+        mfa_status: { $ref: '#/components/schemas/MfaStatus' }
         user: { $ref: '#/components/schemas/UserSummary' }
         memberships:
           type: array
@@ -644,6 +646,12 @@ components:
         accessible_location_ids:
           type: array
           items: { type: string, format: uuid }
+    MfaStatus:
+      type: string
+      enum: [setup_required, verification_required, verified]
+      description: |
+        Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+        no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
     InvitationPreview:
       type: object
       required: [organisation_name, email, role, expires_at, existing_account]
@@ -1036,6 +1044,16 @@ components:
         first_name: { type: string }
         last_name: { type: string }
         date_of_birth: { type: string, format: date }
+    MfaRequiredProblem:
+      description: |
+        Problem with type `/problems/mfa-required` (401). The session exists but its second
+        factor isn't verified yet; `mfa_status` says which step the client should show.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [mfa_status]
+          properties:
+            mfa_status: { $ref: '#/components/schemas/MfaStatus' }
     PossibleDuplicateProblem:
       description: 'Problem with type `/problems/possible-duplicate`'
       allOf:

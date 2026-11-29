@@ -59,6 +59,10 @@ type Principal struct {
 	Email     string
 	Name      string
 
+	// MFAPending is "" for a full session. For a session still waiting for its second factor
+	// it is "setup_required" or "verification_required", and the principal has no organisation.
+	MFAPending string
+
 	// Set only when the session has an active organisation the user can act in.
 	OrgID            uuid.UUID
 	Role             Role

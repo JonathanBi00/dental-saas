@@ -5,6 +5,7 @@ package config
 
 import (
 	"bufio"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,6 +23,7 @@ type Config struct {
 	SMTPPort           int
 	MailFrom           string
 	LogLevel           slog.Level
+	MFAEncryptionKey   []byte // 32 bytes; encrypts TOTP secrets at rest (add-mfa design D3)
 }
 
 func Load() (Config, error) {
@@ -45,7 +47,29 @@ func Load() (Config, error) {
 	if err := c.LogLevel.UnmarshalText([]byte(env("LOG_LEVEL", "info"))); err != nil {
 		return Config{}, fmt.Errorf("LOG_LEVEL: %w", err)
 	}
+
+	key, err := ParseMFAKey(os.Getenv("MFA_ENCRYPTION_KEY"))
+	if err != nil {
+		return Config{}, err
+	}
+	c.MFAEncryptionKey = key
 	return c, nil
+}
+
+// ParseMFAKey decodes MFA_ENCRYPTION_KEY. There is deliberately no default: without the key,
+// stored TOTP secrets can't be read, so starting without it would lock every user out.
+func ParseMFAKey(v string) ([]byte, error) {
+	if v == "" {
+		return nil, fmt.Errorf("MFA_ENCRYPTION_KEY is not set: it must be 32 random bytes, base64-encoded")
+	}
+	key, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		return nil, fmt.Errorf("MFA_ENCRYPTION_KEY is not valid base64: %w", err)
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("MFA_ENCRYPTION_KEY must decode to 32 bytes, got %d", len(key))
+	}
+	return key, nil
 }
 
 func env(key, def string) string {
