@@ -8,7 +8,7 @@ Practice management software for Australian dental practices, run as one shared 
 > - roles and permissions;
 > - an audit log.
 >
-> No dental features exist yet. Phase 1 (reference data) is next, and nothing is deployed. See [Status and roadmap](#status-and-roadmap).
+> Phase 2, patients, is being built: patient records with search, duplicate warnings, archive and restore, and auditing of every view. Phase 1 (reference data) is in progress alongside it, and nothing is deployed. See [Status and roadmap](#status-and-roadmap).
 
 ## How it fits together
 
@@ -34,7 +34,7 @@ Browser ──> Vite :5173 ──/api──> Go API :8080 ──> Postgres :5433
 2. **Clinic scope:** a member limited to some clinics gets 404 for the others.
 3. **Row-level security in Postgres.** Every query runs in a transaction tagged with the active practice, so another practice's rows are invisible.
 
-Sign-in uses server-side sessions in an HttpOnly cookie, not JWTs, so deactivating someone takes effect on their next request. Every change to practice data writes an append-only audit entry in the same transaction, which the Australian Privacy Act requires for health information.
+Sign-in uses server-side sessions in an HttpOnly cookie, not JWTs, so deactivating someone takes effect on their next request. Every change to practice data writes an append-only audit entry in the same transaction, which the Australian Privacy Act requires for health information. Patient records are audited when they're read too: every patient view (`patient.viewed`) and every list or search (`patient.listed`, with the search term and result count). If the audit entry can't be written, the request fails and no patient data is returned.
 
 ## Run it locally
 
@@ -56,6 +56,15 @@ task dev               # API on :8080 + web app on :5173; Ctrl+C stops both
 Open http://localhost:5173 and sign in with password `demo-password-123`:
 - **`owner@demo.local`** can do everything.
 - **`frontdesk@demo.local`** is limited to the Parramatta clinic and sees no Settings.
+
+Both can open **Patients** in the side menu. The seed adds 20 obviously fictional patients, numbered 1001 to 1020, across both clinics. Patients belong to the whole practice, so front desk also finds the Sydney CBD patients. Search by name (try `sampleton`), patient number (`1003`), phone digits (`0491570156`) or date of birth (`1985-04-12`). Kiri Lorem (1011 and 1012) is a confirmed duplicate pair: create another "Kiri Lorem" born `1990-05-05` to see the duplicate warning. Silas Bygone (1020) is archived; tick **Show archived** to see him. Signed in as owner, every patient search and view appears in **Settings → Audit log**.
+
+| Permission | Roles | Allows |
+|---|---|---|
+| `patients:read` | every role | list, search and view patients |
+| `patients:manage` | owner, admin, front desk | create, edit, archive and restore patients |
+
+The seed's mobile numbers come only from ACMA's list of numbers reserved for fiction, and its emails use `@example.com`, so no real person can be contacted by mistake.
 
 Invitation and reset emails land in Mailpit at http://localhost:8025. The API's own contract is served at http://localhost:8080/api/v1/openapi.yaml, and its health check at `/healthz`. To check the API directly:
 
@@ -93,7 +102,7 @@ ssh -N -L 5433:127.0.0.1:5433 -L 5434:127.0.0.1:5434 -L 1025:127.0.0.1:1025 -L 8
 |---|---|
 | `task up` / `task down` | Start / stop the Docker services (data is kept) |
 | `task migrate` | Apply migrations. `task migrate -- status` shows where you are, `-- reset` wipes the tables |
-| `task seed` | Create the demo practice, clinics and users |
+| `task seed` | Create the demo practice, clinics, users and patients |
 | `task dev` | Run the API and the web app |
 | `task gen` | Regenerate code after changing `api/openapi.yaml` or `backend/queries/*.sql` |
 | `task test` | Go tests against a throwaway test database on :5434, then Vitest |
@@ -109,7 +118,7 @@ backend/
   queries/              hand-written SQL that sqlc turns into Go
   internal/
     api/                router, middleware wiring and thin handlers
-    tenancy/ identity/ access/ auditlog/   services: where the rules live
+    tenancy/ identity/ access/ auditlog/ patients/   services: where the rules live
     platform/           plumbing: transactions + RLS, errors, middleware, audit writing, email
     store/, api/gen/    generated: don't edit
 frontend/src/
@@ -129,7 +138,7 @@ Each phase is one or more OpenSpec changes. Delivery is MVP first: ship a thin w
 |---|---|---|
 | 0 | Foundation: practices, clinics, sign-in, roles, audit log | Done, archived 2026-11-20 |
 | 1 | Reference data: practitioners, procedure codes, appointment books | Proposed (`add-reference-data`) |
-| 2 | Patients | Proposed (`add-patients`) |
+| 2 | Patients | In progress (`add-patients`) |
 | 3 | Scheduling and finding free appointment slots | |
 | 4 | Clinical: charting, treatment plans, notes | |
 | 5 | Billing: invoices, payments, balances, health funds | |
@@ -138,7 +147,7 @@ Each phase is one or more OpenSpec changes. Delivery is MVP first: ship a thin w
 
 Later: claims through HICAPS and Medicare, SMS reminders, online booking.
 
-**Before any real patient data:** multi-factor authentication must be added.
+**Before any real patient data:** multi-factor authentication must be added, as its own change, `add-mfa`. Until it's merged, use only the seeded fictional patients: a stolen password would otherwise expose every patient in the practice.
 
 **Known gaps from Phase 0:**
 - Lists load at most 200 rows with no paging.
@@ -171,7 +180,7 @@ Every feature touches the same five or six files, in this order:
 
 1. **Every query goes through `db.InTenantTx` or `db.InAuthTx`.** They tell Postgres which practice and user the transaction belongs to, so row-level security applies. The raw connection pool isn't exported, on purpose.
 2. **Every table with an `org_id` needs `ENABLE` and `FORCE ROW LEVEL SECURITY` and a policy.** `TestRLSGuard` fails if one is missing.
-3. **Every change to practice data writes an audit entry** with `audit.Record(ctx, tx, …)`, in the same transaction as the change.
+3. **Every change to practice data writes an audit entry** with `audit.Record(ctx, tx, …)`, in the same transaction as the change. **Every read of patient data does too**, so only `internal/patients` may call the patient queries.
 4. **Check permissions by name** (`access.Require(ctx, access.PermX)`), never by role, inside the service rather than the handler.
 5. **New endpoints start in `api/openapi.yaml`**, then you run `task gen`.
 6. **Data conventions:**
@@ -224,7 +233,7 @@ These rules let several people work at once without fighting over the same files
 - **Docker errors mentioning `dockerDesktopLinuxEngine`:** start Docker Desktop.
 - **Port 5173 or 8080 in use:** an earlier `task dev` is still running. Stop it, or end the leftover `node` or `dentalctl` process.
 - **Type errors after changing the API:** run `task gen`.
-- **sqlc runs in Docker**, because its parser doesn't build on Windows without a C compiler. `task gen` handles this.
+- **sqlc runs in Docker**, because its parser doesn't build on Windows without a C compiler. `task gen` handles this. It bind-mounts `backend/`, so it needs Docker on your PC. With Docker only on a home lab, copy `backend/` to the server, run the same `sqlc/sqlc` image there, and copy `internal/store/` back.
 - **Generated files:**
   - `backend/internal/api/openapi.yaml` is a copy of `api/openapi.yaml` that the API serves. `task gen` refreshes it.
   - `frontend/src/routeTree.gen.ts` is regenerated whenever Vite runs. Commit it, but don't edit it.

@@ -98,6 +98,10 @@ func Run(ctx context.Context, pool *db.Pool, out io.Writer) error {
 			}
 		}
 
+		if err := seedPatients(ctx, tx, out); err != nil {
+			return err
+		}
+
 		fmt.Fprintf(out, "\nDemo sign-ins (password %q):\n", DemoPassword)
 		for _, u := range users {
 			fmt.Fprintf(out, "  %-22s %s\n", u.email, u.role)

@@ -234,6 +234,97 @@ func TestCrossTenantIsolation(t *testing.T) {
 	})
 }
 
+// add-patients task 1.3: organisation B can't read, insert or update A's patients or patient number
+// counter through the app role. Raw SQL, because the patient queries arrive with the service (task 2).
+func TestPatientTenantIsolation(t *testing.T) {
+	env := testdb.Start(t)
+	orgA := testdb.CreateOrg(t, env.Pool, "Patients A")
+	orgB := testdb.CreateOrg(t, env.Pool, "Patients B")
+	asA := db.Tenant{OrgID: orgA}
+	asB := db.Tenant{OrgID: orgB}
+
+	const insertPatient = `INSERT INTO patients (id, org_id, patient_number, first_name, last_name, date_of_birth)
+		VALUES ($1, $2, $3, 'Linh', 'Nguyen', '1988-03-14')`
+	const insertCounter = `INSERT INTO patient_number_counters (org_id, last_number) VALUES ($1, $2)`
+
+	patientA := ids.New()
+	err := env.Pool.InTenantTx(ctx, asA, func(tx *db.Tx) error {
+		if _, err := tx.PG.Exec(ctx, insertPatient, patientA, orgA, 1001); err != nil {
+			return err
+		}
+		_, err := tx.PG.Exec(ctx, insertCounter, orgA, 1001)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, table := range []string{"patients", "patient_number_counters"} {
+		t.Run(table, func(t *testing.T) {
+			err := env.Pool.InTenantTx(ctx, asB, func(tx *db.Tx) error {
+				var n int
+				if err := tx.PG.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE org_id = $1", orgA).Scan(&n); err != nil {
+					return err
+				}
+				if n != 0 {
+					t.Errorf("org B can see %d of org A's %s rows", n, table)
+				}
+				tag, err := tx.PG.Exec(ctx, "UPDATE "+table+" SET org_id = org_id WHERE org_id = $1", orgA)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 0 {
+					t.Errorf("org B updated %d of org A's %s rows", tag.RowsAffected(), table)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	t.Run("insert into another org", func(t *testing.T) {
+		for name, stmt := range map[string]func(tx *db.Tx) error{
+			"patient": func(tx *db.Tx) error {
+				_, err := tx.PG.Exec(ctx, insertPatient, ids.New(), orgA, 1002)
+				return err
+			},
+			"counter": func(tx *db.Tx) error {
+				_, err := tx.PG.Exec(ctx, insertCounter, orgA, 5000)
+				return err
+			},
+		} {
+			err := env.Pool.InTenantTx(ctx, asB, stmt)
+			if err == nil || !strings.Contains(err.Error(), "row-level security") {
+				t.Errorf("org B inserting an org A %s: err = %v, want RLS violation", name, err)
+			}
+		}
+	})
+
+	// Patient numbers are per organisation: B can use 1001 too.
+	t.Run("numbers are per organisation", func(t *testing.T) {
+		err := env.Pool.InTenantTx(ctx, asB, func(tx *db.Tx) error {
+			_, err := tx.PG.Exec(ctx, insertPatient, ids.New(), orgB, 1001)
+			return err
+		})
+		if err != nil {
+			t.Errorf("org B patient number 1001: %v", err)
+		}
+	})
+
+	// Patients are archived, never deleted: the app role has no DELETE.
+	t.Run("no hard delete", func(t *testing.T) {
+		err := env.Pool.InTenantTx(ctx, asA, func(tx *db.Tx) error {
+			_, err := tx.PG.Exec(ctx, "DELETE FROM patients WHERE id = $1", patientA)
+			return err
+		})
+		if err == nil || !strings.Contains(err.Error(), "permission denied") {
+			t.Errorf("delete patient: err = %v, want permission denied", err)
+		}
+	})
+}
+
 // Task 6.1: the app role cannot change or delete audit entries.
 func TestAuditLogIsAppendOnly(t *testing.T) {
 	env := testdb.Start(t)

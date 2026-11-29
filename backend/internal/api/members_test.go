@@ -46,8 +46,15 @@ func TestFrontDeskAndPractitionerCannotManageLocations(t *testing.T) {
 		if got.Name != "Clinic" || got.ArchivedAt != nil {
 			t.Errorf("%s: location changed: %+v", role, got)
 		}
-		if s := c.session(t); !slices.Equal(s.Permissions, []string{"locations:read"}) {
-			t.Errorf("%s: permissions = %v, want [locations:read]", role, s.Permissions)
+		// The full matrix is asserted in the access tests; here only the location and admin permissions matter.
+		s := c.session(t)
+		if !slices.Contains(s.Permissions, "locations:read") {
+			t.Errorf("%s: permissions = %v, want locations:read", role, s.Permissions)
+		}
+		for _, perm := range []string{"locations:manage", "members:manage", "audit:read"} {
+			if slices.Contains(s.Permissions, perm) {
+				t.Errorf("%s: permissions = %v, should not include %s", role, s.Permissions, perm)
+			}
 		}
 	}
 	for _, action := range []string{"location.created", "location.updated", "location.archived"} {

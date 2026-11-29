@@ -1,11 +1,14 @@
 import { Link } from "@tanstack/react-router";
-import { History, Home, MapPin, Users, type LucideIcon } from "lucide-react";
+import { Contact, History, Home, MapPin, Users, type LucideIcon } from "lucide-react";
 
 import { hasPermission, type Session } from "@/lib/session";
 
-type NavItem = { to: "/" | "/settings/locations" | "/settings/users" | "/settings/audit"; label: string; icon: LucideIcon; permission?: string };
+type NavItem = { to: "/" | "/patients" | "/settings/locations" | "/settings/users" | "/settings/audit"; label: string; icon: LucideIcon; permission?: string };
 
-const MAIN: NavItem[] = [{ to: "/", label: "Home", icon: Home }];
+const MAIN: NavItem[] = [
+  { to: "/", label: "Home", icon: Home },
+  { to: "/patients", label: "Patients", icon: Contact, permission: "patients:read" },
+];
 
 // Each settings screen is shown only to roles whose permissions allow it (owner and admin today).
 const SETTINGS: NavItem[] = [
@@ -15,11 +18,13 @@ const SETTINGS: NavItem[] = [
 ];
 
 export function AppNav({ session }: { session: Session }) {
-  const settings = SETTINGS.filter((item) => !item.permission || hasPermission(session, item.permission));
+  const allowed = (item: NavItem) => !item.permission || hasPermission(session, item.permission);
+  const main = MAIN.filter(allowed);
+  const settings = SETTINGS.filter(allowed);
 
   return (
     <nav aria-label="Main" className="grid gap-4 text-sm">
-      <NavList items={MAIN} />
+      <NavList items={main} />
       {settings.length > 0 && (
         <div className="grid gap-1">
           <p className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Settings</p>

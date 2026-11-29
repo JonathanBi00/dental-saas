@@ -12,6 +12,7 @@ import (
 	"dentalsaas/internal/api/gen"
 	"dentalsaas/internal/auditlog"
 	"dentalsaas/internal/identity"
+	"dentalsaas/internal/patients"
 	"dentalsaas/internal/platform/apperr"
 	"dentalsaas/internal/platform/db"
 	"dentalsaas/internal/platform/httpx"
@@ -29,6 +30,7 @@ type Deps struct {
 	Tenancy  *tenancy.Service
 	Members  *access.MemberService
 	Audit    *auditlog.Service
+	Patients *patients.Service
 	// AllowedOrigins are the browser origins allowed to make state-changing requests.
 	AllowedOrigins []string
 }

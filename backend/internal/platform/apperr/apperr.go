@@ -30,6 +30,8 @@ type Error struct {
 	Code   string // stable machine-readable code, e.g. "organisation_suspended"
 	Detail string // human-readable, safe to show to clients
 	Fields []FieldError
+	// Extensions are extra Problem Details members, e.g. the matches of a possible duplicate.
+	Extensions map[string]any
 }
 
 func (e *Error) Error() string {
@@ -53,6 +55,15 @@ func Conflict(code, detail string) *Error  { return New(KindConflict, code, deta
 func Gone(code, detail string) *Error      { return New(KindGone, code, detail) }
 func TooManyRequests(detail string) *Error {
 	return New(KindTooManyRequests, "too_many_requests", detail)
+}
+
+// WithExtension returns e with an extra Problem Details member set.
+func (e *Error) WithExtension(key string, v any) *Error {
+	if e.Extensions == nil {
+		e.Extensions = map[string]any{}
+	}
+	e.Extensions[key] = v
+	return e
 }
 
 // Validation builds a 422 error. Use Fields to collect several problems at once.

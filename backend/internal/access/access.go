@@ -41,13 +41,15 @@ const (
 	PermLocationsManage Permission = "locations:manage"
 	PermMembersManage   Permission = "members:manage"
 	PermAuditRead       Permission = "audit:read"
+	PermPatientsRead    Permission = "patients:read"
+	PermPatientsManage  Permission = "patients:manage"
 )
 
 var RolePermissions = map[Role][]Permission{
-	RoleOwner:        {PermLocationsRead, PermLocationsManage, PermMembersManage, PermAuditRead},
-	RoleAdmin:        {PermLocationsRead, PermLocationsManage, PermMembersManage, PermAuditRead},
-	RolePractitioner: {PermLocationsRead},
-	RoleFrontDesk:    {PermLocationsRead},
+	RoleOwner:        {PermLocationsRead, PermLocationsManage, PermMembersManage, PermAuditRead, PermPatientsRead, PermPatientsManage},
+	RoleAdmin:        {PermLocationsRead, PermLocationsManage, PermMembersManage, PermAuditRead, PermPatientsRead, PermPatientsManage},
+	RolePractitioner: {PermLocationsRead, PermPatientsRead},
+	RoleFrontDesk:    {PermLocationsRead, PermPatientsRead, PermPatientsManage},
 }
 
 // Principal is the authenticated caller for one request.

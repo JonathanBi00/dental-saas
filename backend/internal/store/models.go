@@ -97,6 +97,38 @@ type PasswordReset struct {
 	CreatedAt time.Time
 }
 
+type Patient struct {
+	ID             uuid.UUID
+	OrgID          uuid.UUID
+	PatientNumber  int32
+	Title          string
+	FirstName      string
+	MiddleNames    string
+	LastName       string
+	PreferredName  string
+	DateOfBirth    time.Time
+	Sex            string
+	MobilePhone    string
+	HomePhone      string
+	Email          string
+	AddressLine1   string
+	AddressLine2   string
+	Suburb         string
+	State          string
+	Postcode       string
+	HomeLocationID *uuid.UUID
+	MobileDigits   *string
+	HomeDigits     *string
+	ArchivedAt     *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type PatientNumberCounter struct {
+	OrgID      uuid.UUID
+	LastNumber int32
+}
+
 type Session struct {
 	ID               uuid.UUID
 	TokenHash        []byte

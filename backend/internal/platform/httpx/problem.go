@@ -19,6 +19,29 @@ type Problem struct {
 	Detail    string              `json:"detail,omitempty"`
 	RequestID string              `json:"request_id"`
 	Errors    []apperr.FieldError `json:"errors,omitempty"`
+	// Extensions are extra members written alongside the standard ones (RFC 9457 section 3.2).
+	Extensions map[string]any `json:"-"`
+}
+
+// MarshalJSON writes the standard members plus any extensions; standard members win on a clash.
+func (p Problem) MarshalJSON() ([]byte, error) {
+	type plain Problem
+	b, err := json.Marshal(plain(p))
+	if err != nil || len(p.Extensions) == 0 {
+		return b, err
+	}
+	m := make(map[string]any, len(p.Extensions)+6)
+	for k, v := range p.Extensions {
+		m[k] = v
+	}
+	var std map[string]any
+	if err := json.Unmarshal(b, &std); err != nil {
+		return nil, err
+	}
+	for k, v := range std {
+		m[k] = v
+	}
+	return json.Marshal(m)
 }
 
 var kindStatus = map[apperr.Kind]int{
@@ -47,6 +70,7 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error) {
 			p.Type = "/problems/" + e.Code
 		}
 		p.Errors = e.Fields
+		p.Extensions = e.Extensions
 	} else {
 		slog.ErrorContext(r.Context(), "unhandled error",
 			"request_id", meta.RequestID, "method", r.Method, "path", r.URL.Path, "error", err)
