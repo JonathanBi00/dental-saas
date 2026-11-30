@@ -1,0 +1,5 @@
+# Findings reviewed and accepted. Format: <commit>:<file>:<rule>:<line>
+#
+# Documented dev-only MFA_ENCRYPTION_KEY placeholder in .env.example (feat/add-mfa).
+# It's labelled "DEV ONLY: never use this value anywhere real".
+a0b1e56b543573c1bff1fe732eded7694d702ba0:.env.example:generic-api-key:25
