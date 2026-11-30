@@ -53,4 +53,4 @@ Change the source, then run `task gen`.
 - sqlc runs in Docker (`task gen` handles it). TypeScript is pinned to 5.9 for openapi-typescript.
 - Go builds with toolchain 1.26.11 from `go.mod`. `GOTOOLCHAIN=auto` downloads it.
 - Every Go test package that touches the database needs `func TestMain(m *testing.M) { testdb.Main(m) }`.
-- Multi-factor authentication is a hard prerequisite before any real patient data.
+- Sign-in needs an MFA code after the password. Demo users: `task mfa:code -- owner@demo.local`. API tests complete MFA through the harness (`login`, `signedIn`), and the API won't start without `MFA_ENCRYPTION_KEY`.

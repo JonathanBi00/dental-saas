@@ -79,6 +79,14 @@ type MembershipLocation struct {
 	LocationID   uuid.UUID
 }
 
+type MfaRecoveryCode struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	CodeHash  []byte
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
 type Organisation struct {
 	ID        uuid.UUID
 	Name      string
@@ -141,6 +149,8 @@ type Session struct {
 	LastSeenAt       time.Time
 	ExpiresAt        time.Time
 	RevokedAt        *time.Time
+	MfaState         string
+	MfaFailures      int32
 }
 
 type User struct {
@@ -150,4 +160,13 @@ type User struct {
 	PasswordHash string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+}
+
+type UserMfa struct {
+	UserID           uuid.UUID
+	SecretCiphertext []byte
+	EnabledAt        *time.Time
+	LastUsedStep     int64
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }

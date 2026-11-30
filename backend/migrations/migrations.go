@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"io/fs"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 	"github.com/pressly/goose/v3"
@@ -17,13 +18,22 @@ var FS embed.FS
 
 // Run executes a goose command ("up", "down", "status", "reset", ...) against ownerURL.
 func Run(ctx context.Context, ownerURL, command string) error {
+	return RunFS(ctx, ownerURL, FS, command)
+}
+
+// RunFS is Run with the migrations read from fsys instead of the embedded files.
+//
+// Changes are built in parallel and reserve migration numbers up front, so a lower number
+// can merge after a higher one has been applied (for example 00005 after 00007).
+// Out-of-order mode applies such a late migration instead of failing on it.
+func RunFS(ctx context.Context, ownerURL string, fsys fs.FS, command string) error {
 	db, err := sql.Open("pgx", ownerURL)
 	if err != nil {
 		return fmt.Errorf("open: %w", err)
 	}
 	defer db.Close()
 
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, FS)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithAllowOutofOrder(true))
 	if err != nil {
 		return fmt.Errorf("goose provider: %w", err)
 	}

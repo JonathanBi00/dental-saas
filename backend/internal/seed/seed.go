@@ -39,8 +39,12 @@ var users = []demoUser{
 	{FrontDeskID, frontMemID, "frontdesk@demo.local", "Felix Frontdesk", access.RoleFrontDesk, []uuid.UUID{ParramattaID}},
 }
 
-// Run seeds the demo organisation and prints what it did to out.
-func Run(ctx context.Context, pool *db.Pool, out io.Writer) error {
+// Run seeds the demo organisation and prints what it did to out. It refuses to run unless
+// appOrigin is a localhost origin. mfaKey is MFA_ENCRYPTION_KEY, used to enrol the demo users.
+func Run(ctx context.Context, pool *db.Pool, appOrigin string, mfaKey []byte, out io.Writer) error {
+	if err := CheckLocal(appOrigin); err != nil {
+		return err
+	}
 	hash, err := identity.HashPassword(DemoPassword)
 	if err != nil {
 		return err
@@ -96,6 +100,9 @@ func Run(ctx context.Context, pool *db.Pool, out io.Writer) error {
 			} else if err != nil {
 				return err
 			}
+			if err := enrolMFA(ctx, tx, mfaKey, u, out); err != nil {
+				return err
+			}
 		}
 
 		if err := seedPatients(ctx, tx, out); err != nil {
@@ -106,6 +113,9 @@ func Run(ctx context.Context, pool *db.Pool, out io.Writer) error {
 		for _, u := range users {
 			fmt.Fprintf(out, "  %-22s %s\n", u.email, u.role)
 		}
+		fmt.Fprintf(out, "\nEvery demo user has the same authenticator secret (dev only): %s\n", DemoTOTPSecret)
+		fmt.Fprintf(out, "  Add it to an authenticator app: %s\n", identity.TOTPURI("demo users", DemoTOTPSecret))
+		fmt.Fprintln(out, "  Or print the current code:      task mfa:code -- owner@demo.local")
 		return nil
 	})
 }

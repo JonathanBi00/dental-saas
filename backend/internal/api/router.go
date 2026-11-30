@@ -47,9 +47,20 @@ var publicOps = map[string]bool{
 // sessionOps need a session but not a usable active organisation, so a user whose
 // membership was deactivated can still see their session, switch away, or sign out.
 var sessionOps = map[string]bool{
-	"GetSession":         true,
-	"SwitchOrganisation": true,
-	"Logout":             true,
+	"GetSession":              true,
+	"SwitchOrganisation":      true,
+	"Logout":                  true,
+	"RegenerateRecoveryCodes": true, // MFA belongs to the user, not an organisation
+}
+
+// pendingOps are the only operations a pending session (second factor not yet verified) may
+// call (add-mfa design D1). Anything else gets 401 /problems/mfa-required.
+var pendingOps = map[string]bool{
+	"GetSession":      true,
+	"Logout":          true,
+	"StartMfaSetup":   true,
+	"ConfirmMfaSetup": true,
+	"VerifyMfa":       true,
 }
 
 func NewHandler(d Deps) http.Handler {
@@ -109,13 +120,18 @@ func (s *Server) authenticate(f gen.StrictHandlerFunc, op string) gen.StrictHand
 		if err != nil || c.Value == "" {
 			return nil, apperr.Unauthorized("Sign in required.")
 		}
-		p, err := s.d.Identity.Authenticate(ctx, c.Value, needOrg)
+		p, err := s.d.Identity.Authenticate(ctx, c.Value, needOrg, pendingOps[op])
 		if err != nil {
 			if identity.IsSessionInvalid(err) {
 				w.Header().Add("Set-Cookie", s.d.Identity.ClearCookie())
 			}
 			return nil, err
 		}
-		return f(access.WithPrincipal(ctx, p), w, r, req)
+		res, err := f(access.WithPrincipal(ctx, p), w, r, req)
+		if err != nil && identity.ClearsSession(err) {
+			// e.g. the session was just revoked for too many wrong MFA codes.
+			w.Header().Add("Set-Cookie", s.d.Identity.ClearCookie())
+		}
+		return res, err
 	}
 }

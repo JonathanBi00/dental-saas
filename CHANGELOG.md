@@ -7,11 +7,15 @@ Every PR adds a line under **Unreleased**, in the matching group: Added, Changed
 ## Unreleased
 
 ### Added
+- Multi-factor authentication for every user (`add-mfa`): authenticator-app codes (TOTP) after the password, 10 single-use recovery codes, a Security page to generate new ones, and MFA audit events. `dentalctl mfa reset` (`task mfa:reset`) clears a user's MFA; `dentalctl mfa code` (`task mfa:code`) prints the current code for a demo user. The seed enrols the demo users with a fixed dev-only secret.
 - CI on every PR and push to `main`: golangci-lint, race-enabled Go tests, govulncheck, a check that generated code is current, frontend lint/build/tests/audit, a migration and API smoke test (`scripts/smoke.sh`, `task smoke`), OpenSpec validation and a gitleaks secret scan. `CI passed` is the single required check.
 - CodeQL, dependency review on PRs, and Dependabot for Go, npm, GitHub Actions and Docker images.
 - `CLAUDE.md` with project instructions for Claude Code, and this changelog.
 
 ### Changed
+- **Breaking:** a successful `POST /auth/login` or invitation acceptance now gives a pending session that can only finish MFA; other requests get 401 `/problems/mfa-required`. The migration revokes all existing sessions. The API needs `MFA_ENCRYPTION_KEY` (32 bytes, base64) to start; back it up with the database.
+- `task seed` and `dentalctl mfa code` refuse to run unless `APP_ORIGIN` is a localhost origin.
+- The smoke test signs in with an MFA code.
 - `task lint` also runs golangci-lint when it's installed.
 - Upgraded Postgres from 17 to 19 (dev, test and testcontainers). The data volume now mounts at `/var/lib/postgresql`. **Existing dev databases don't carry over:** run `docker compose down`, `docker volume rm dental-saas_pgdata`, `task up`, `task migrate` and `task seed`.
 

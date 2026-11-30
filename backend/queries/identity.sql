@@ -39,8 +39,8 @@ INSERT INTO membership_locations (org_id, membership_id, location_id) VALUES ($1
 -- Sessions ----------------------------------------------------------------
 
 -- name: CreateSession :one
-INSERT INTO sessions (id, token_hash, user_id, active_org_id, ip, user_agent, created_at, last_seen_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
+INSERT INTO sessions (id, token_hash, user_id, active_org_id, ip, user_agent, created_at, last_seen_at, expires_at, mfa_state)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
 RETURNING *;
 
 -- name: GetSessionByTokenHash :one

@@ -8,7 +8,7 @@ import { routeTree } from "@/routeTree.gen";
 
 /** Renders the real app (all routes, real Query setup) at `path`. Stub the API with `stubApi`. */
 export function renderApp(path: string) {
-  const queryClient = createQueryClient({ onUnauthorized: () => redirectToLogin(router) });
+  const queryClient = createQueryClient({ onUnauthorized: (err) => redirectToLogin(router, err) });
   const router = createRouter({
     routeTree,
     context: { queryClient },

@@ -100,9 +100,9 @@ func (q *Queries) CreatePasswordReset(ctx context.Context, arg CreatePasswordRes
 
 const createSession = `-- name: CreateSession :one
 
-INSERT INTO sessions (id, token_hash, user_id, active_org_id, ip, user_agent, created_at, last_seen_at, expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)
-RETURNING id, token_hash, user_id, active_org_id, active_location_id, ip, user_agent, created_at, last_seen_at, expires_at, revoked_at
+INSERT INTO sessions (id, token_hash, user_id, active_org_id, ip, user_agent, created_at, last_seen_at, expires_at, mfa_state)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9)
+RETURNING id, token_hash, user_id, active_org_id, active_location_id, ip, user_agent, created_at, last_seen_at, expires_at, revoked_at, mfa_state, mfa_failures
 `
 
 type CreateSessionParams struct {
@@ -114,6 +114,7 @@ type CreateSessionParams struct {
 	UserAgent   string
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
+	MfaState    string
 }
 
 // Sessions ----------------------------------------------------------------
@@ -127,6 +128,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.UserAgent,
 		arg.CreatedAt,
 		arg.ExpiresAt,
+		arg.MfaState,
 	)
 	var i Session
 	err := row.Scan(
@@ -141,6 +143,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.LastSeenAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.MfaState,
+		&i.MfaFailures,
 	)
 	return i, err
 }
@@ -271,7 +275,7 @@ func (q *Queries) GetPasswordResetByTokenHash(ctx context.Context, tokenHash []b
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-SELECT id, token_hash, user_id, active_org_id, active_location_id, ip, user_agent, created_at, last_seen_at, expires_at, revoked_at FROM sessions WHERE token_hash = $1
+SELECT id, token_hash, user_id, active_org_id, active_location_id, ip, user_agent, created_at, last_seen_at, expires_at, revoked_at, mfa_state, mfa_failures FROM sessions WHERE token_hash = $1
 `
 
 func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (Session, error) {
@@ -289,6 +293,8 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.LastSeenAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.MfaState,
+		&i.MfaFailures,
 	)
 	return i, err
 }

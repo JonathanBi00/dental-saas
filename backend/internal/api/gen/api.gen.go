@@ -112,6 +112,51 @@ func (e MembershipSummaryStatus) Valid() bool {
 	}
 }
 
+// Defines values for MfaSetupCompleteRole.
+const (
+	MfaSetupCompleteRoleAdmin        MfaSetupCompleteRole = "admin"
+	MfaSetupCompleteRoleFrontDesk    MfaSetupCompleteRole = "front_desk"
+	MfaSetupCompleteRoleOwner        MfaSetupCompleteRole = "owner"
+	MfaSetupCompleteRolePractitioner MfaSetupCompleteRole = "practitioner"
+)
+
+// Valid indicates whether the value is a known member of the MfaSetupCompleteRole enum.
+func (e MfaSetupCompleteRole) Valid() bool {
+	switch e {
+	case MfaSetupCompleteRoleAdmin:
+		return true
+	case MfaSetupCompleteRoleFrontDesk:
+		return true
+	case MfaSetupCompleteRoleOwner:
+		return true
+	case MfaSetupCompleteRolePractitioner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MfaStatus.
+const (
+	SetupRequired        MfaStatus = "setup_required"
+	VerificationRequired MfaStatus = "verification_required"
+	Verified             MfaStatus = "verified"
+)
+
+// Valid indicates whether the value is a known member of the MfaStatus enum.
+func (e MfaStatus) Valid() bool {
+	switch e {
+	case SetupRequired:
+		return true
+	case VerificationRequired:
+		return true
+	case Verified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PatientSex.
 const (
 	SexFemale    PatientSex = "female"
@@ -375,6 +420,46 @@ type MembershipSummaryOrganisationStatus string
 // MembershipSummaryStatus defines model for MembershipSummary.Status.
 type MembershipSummaryStatus string
 
+// MfaCodeRequest defines model for MfaCodeRequest.
+type MfaCodeRequest struct {
+	// Code 6-digit authenticator code
+	Code string `json:"code"`
+}
+
+// MfaSetup defines model for MfaSetup.
+type MfaSetup struct {
+	// OtpauthUri otpauth:// URI to render as a QR code
+	OtpauthUri string `json:"otpauth_uri"`
+
+	// Secret Base32 TOTP secret for manual entry
+	Secret string `json:"secret"`
+}
+
+// MfaSetupComplete defines model for MfaSetupComplete.
+type MfaSetupComplete struct {
+	AccessibleLocationIds []openapi_types.UUID `json:"accessible_location_ids"`
+	ActiveLocationId      *openapi_types.UUID  `json:"active_location_id"`
+	ActiveOrganisationId  *openapi_types.UUID  `json:"active_organisation_id"`
+	Memberships           []MembershipSummary  `json:"memberships"`
+
+	// MfaStatus Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+	// no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+	MfaStatus   MfaStatus `json:"mfa_status"`
+	Permissions []string  `json:"permissions"`
+
+	// RecoveryCodes 10 single-use codes formatted xxxxx-xxxxx
+	RecoveryCodes []string              `json:"recovery_codes"`
+	Role          *MfaSetupCompleteRole `json:"role"`
+	User          UserSummary           `json:"user"`
+}
+
+// MfaSetupCompleteRole defines model for MfaSetupComplete.Role.
+type MfaSetupCompleteRole string
+
+// MfaStatus Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+// no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+type MfaStatus string
+
 // PasswordResetComplete defines model for PasswordResetComplete.
 type PasswordResetComplete struct {
 	Password string `json:"password"`
@@ -511,6 +596,12 @@ type Problem struct {
 	Type      string        `json:"type"`
 }
 
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	// RecoveryCodes 10 single-use codes formatted xxxxx-xxxxx
+	RecoveryCodes []string `json:"recovery_codes"`
+}
+
 // Role defines model for Role.
 type Role string
 
@@ -520,9 +611,13 @@ type SessionInfo struct {
 	ActiveLocationId      *openapi_types.UUID  `json:"active_location_id"`
 	ActiveOrganisationId  *openapi_types.UUID  `json:"active_organisation_id"`
 	Memberships           []MembershipSummary  `json:"memberships"`
-	Permissions           []string             `json:"permissions"`
-	Role                  *SessionInfoRole     `json:"role"`
-	User                  UserSummary          `json:"user"`
+
+	// MfaStatus Where the session is in sign-in. Until it is `verified`, the session is pending: it has
+	// no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+	MfaStatus   MfaStatus        `json:"mfa_status"`
+	Permissions []string         `json:"permissions"`
+	Role        *SessionInfoRole `json:"role"`
+	User        UserSummary      `json:"user"`
 }
 
 // SessionInfoRole defines model for SessionInfo.Role.
@@ -633,6 +728,12 @@ type AcceptInvitationJSONRequestBody = AcceptInvitationRequest
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
 
+// ConfirmMfaSetupJSONRequestBody defines body for ConfirmMfaSetup for application/json ContentType.
+type ConfirmMfaSetupJSONRequestBody = MfaCodeRequest
+
+// VerifyMfaJSONRequestBody defines body for VerifyMfa for application/json ContentType.
+type VerifyMfaJSONRequestBody = MfaCodeRequest
+
 // CompletePasswordResetJSONRequestBody defines body for CompletePasswordReset for application/json ContentType.
 type CompletePasswordResetJSONRequestBody = PasswordResetComplete
 
@@ -680,6 +781,18 @@ type ServerInterface interface {
 	// Logout Sign out and revoke the current session
 	// (POST /auth/logout)
 	Logout(w http.ResponseWriter, r *http.Request)
+	// RegenerateRecoveryCodes Replace the signed-in user's recovery codes with 10 new ones
+	// (POST /auth/mfa/recovery-codes)
+	RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request)
+	// StartMfaSetup Start authenticator-app setup for a pending session that has no MFA yet
+	// (POST /auth/mfa/setup)
+	StartMfaSetup(w http.ResponseWriter, r *http.Request)
+	// ConfirmMfaSetup Confirm setup with a code, turning the session into a full session
+	// (POST /auth/mfa/setup/confirm)
+	ConfirmMfaSetup(w http.ResponseWriter, r *http.Request)
+	// VerifyMfa Submit an authenticator code or a recovery code to finish signing in
+	// (POST /auth/mfa/verify)
+	VerifyMfa(w http.ResponseWriter, r *http.Request)
 	// CompletePasswordReset Set a new password using a reset token
 	// (POST /auth/password-reset/complete)
 	CompletePasswordReset(w http.ResponseWriter, r *http.Request)
@@ -955,6 +1068,62 @@ func (siw *ServerInterfaceWrapper) Logout(w http.ResponseWriter, r *http.Request
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Logout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegenerateRecoveryCodes operation middleware
+func (siw *ServerInterfaceWrapper) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegenerateRecoveryCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartMfaSetup operation middleware
+func (siw *ServerInterfaceWrapper) StartMfaSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartMfaSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmMfaSetup operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmMfaSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmMfaSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyMfa operation middleware
+func (siw *ServerInterfaceWrapper) VerifyMfa(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyMfa(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1753,6 +1922,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/password-reset/complete", wrapper.CompletePasswordReset)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/invitations/{token}", wrapper.GetInvitationPreview)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/invitations/{token}/accept", wrapper.AcceptInvitation)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/mfa/setup", wrapper.StartMfaSetup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/mfa/setup/confirm", wrapper.ConfirmMfaSetup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/mfa/verify", wrapper.VerifyMfa)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/mfa/recovery-codes", wrapper.RegenerateRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/locations", wrapper.ListLocations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations", wrapper.CreateLocation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/locations/{locationId}", wrapper.GetLocation)
@@ -1984,6 +2157,180 @@ type LogoutdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response LogoutdefaultApplicationProblemPlusJSONResponse) VisitLogoutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegenerateRecoveryCodesRequestObject struct {
+}
+
+type RegenerateRecoveryCodesResponseObject interface {
+	VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error
+}
+
+type RegenerateRecoveryCodes200JSONResponse RecoveryCodes
+
+func (response RegenerateRecoveryCodes200JSONResponse) VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegenerateRecoveryCodesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RegenerateRecoveryCodesdefaultApplicationProblemPlusJSONResponse) VisitRegenerateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartMfaSetupRequestObject struct {
+}
+
+type StartMfaSetupResponseObject interface {
+	VisitStartMfaSetupResponse(w http.ResponseWriter) error
+}
+
+type StartMfaSetup200JSONResponse MfaSetup
+
+func (response StartMfaSetup200JSONResponse) VisitStartMfaSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartMfaSetupdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response StartMfaSetupdefaultApplicationProblemPlusJSONResponse) VisitStartMfaSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmMfaSetupRequestObject struct {
+	Body *ConfirmMfaSetupJSONRequestBody
+}
+
+type ConfirmMfaSetupResponseObject interface {
+	VisitConfirmMfaSetupResponse(w http.ResponseWriter) error
+}
+
+type ConfirmMfaSetup200ResponseHeaders struct {
+	SetCookie *string
+}
+
+type ConfirmMfaSetup200JSONResponse struct {
+	Body    MfaSetupComplete
+	Headers ConfirmMfaSetup200ResponseHeaders
+}
+
+func (response ConfirmMfaSetup200JSONResponse) VisitConfirmMfaSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.SetCookie != nil {
+		w.Header().Set("Set-Cookie", fmt.Sprint(*response.Headers.SetCookie))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmMfaSetupdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ConfirmMfaSetupdefaultApplicationProblemPlusJSONResponse) VisitConfirmMfaSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyMfaRequestObject struct {
+	Body *VerifyMfaJSONRequestBody
+}
+
+type VerifyMfaResponseObject interface {
+	VisitVerifyMfaResponse(w http.ResponseWriter) error
+}
+
+type VerifyMfa200ResponseHeaders struct {
+	SetCookie *string
+}
+
+type VerifyMfa200JSONResponse struct {
+	Body    SessionInfo
+	Headers VerifyMfa200ResponseHeaders
+}
+
+func (response VerifyMfa200JSONResponse) VisitVerifyMfaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.SetCookie != nil {
+		w.Header().Set("Set-Cookie", fmt.Sprint(*response.Headers.SetCookie))
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type VerifyMfadefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response VerifyMfadefaultApplicationProblemPlusJSONResponse) VisitVerifyMfaResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -2913,6 +3260,18 @@ type StrictServerInterface interface {
 	// Logout Sign out and revoke the current session
 	// (POST /auth/logout)
 	Logout(ctx context.Context, request LogoutRequestObject) (LogoutResponseObject, error)
+	// RegenerateRecoveryCodes Replace the signed-in user's recovery codes with 10 new ones
+	// (POST /auth/mfa/recovery-codes)
+	RegenerateRecoveryCodes(ctx context.Context, request RegenerateRecoveryCodesRequestObject) (RegenerateRecoveryCodesResponseObject, error)
+	// StartMfaSetup Start authenticator-app setup for a pending session that has no MFA yet
+	// (POST /auth/mfa/setup)
+	StartMfaSetup(ctx context.Context, request StartMfaSetupRequestObject) (StartMfaSetupResponseObject, error)
+	// ConfirmMfaSetup Confirm setup with a code, turning the session into a full session
+	// (POST /auth/mfa/setup/confirm)
+	ConfirmMfaSetup(ctx context.Context, request ConfirmMfaSetupRequestObject) (ConfirmMfaSetupResponseObject, error)
+	// VerifyMfa Submit an authenticator code or a recovery code to finish signing in
+	// (POST /auth/mfa/verify)
+	VerifyMfa(ctx context.Context, request VerifyMfaRequestObject) (VerifyMfaResponseObject, error)
 	// CompletePasswordReset Set a new password using a reset token
 	// (POST /auth/password-reset/complete)
 	CompletePasswordReset(ctx context.Context, request CompletePasswordResetRequestObject) (CompletePasswordResetResponseObject, error)
@@ -3156,6 +3515,116 @@ func (sh *strictHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LogoutResponseObject); ok {
 		if err := validResponse.VisitLogoutResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RegenerateRecoveryCodes operation middleware
+func (sh *strictHandler) RegenerateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	var request RegenerateRecoveryCodesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RegenerateRecoveryCodes(ctx, request.(RegenerateRecoveryCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RegenerateRecoveryCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RegenerateRecoveryCodesResponseObject); ok {
+		if err := validResponse.VisitRegenerateRecoveryCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartMfaSetup operation middleware
+func (sh *strictHandler) StartMfaSetup(w http.ResponseWriter, r *http.Request) {
+	var request StartMfaSetupRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartMfaSetup(ctx, request.(StartMfaSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartMfaSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartMfaSetupResponseObject); ok {
+		if err := validResponse.VisitStartMfaSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmMfaSetup operation middleware
+func (sh *strictHandler) ConfirmMfaSetup(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmMfaSetupRequestObject
+
+	var body ConfirmMfaSetupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmMfaSetup(ctx, request.(ConfirmMfaSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmMfaSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmMfaSetupResponseObject); ok {
+		if err := validResponse.VisitConfirmMfaSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// VerifyMfa operation middleware
+func (sh *strictHandler) VerifyMfa(w http.ResponseWriter, r *http.Request) {
+	var request VerifyMfaRequestObject
+
+	var body VerifyMfaJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.VerifyMfa(ctx, request.(VerifyMfaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "VerifyMfa")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(VerifyMfaResponseObject); ok {
+		if err := validResponse.VisitVerifyMfaResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
