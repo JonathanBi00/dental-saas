@@ -161,7 +161,7 @@ func TestListAuditEvents(t *testing.T) {
 	// Actor filter over the last 7 days: only the admin's entries, in the owner's organisation.
 	weekAgo := time.Now().Add(-7 * 24 * time.Hour).UTC().Format(time.RFC3339)
 	byActor := auditEvents(t, ownerC, url.Values{"actor_user_id": {admin.UserID.String()}, "from": {weekAgo}})
-	if want := []string{"location.created", "location.updated", "auth.login_succeeded"}; !slices.Equal(auditActions(byActor), want) {
+	if want := []string{"location.created", "location.updated", "auth.mfa_enabled", "auth.login_succeeded"}; !slices.Equal(auditActions(byActor), want) {
 		t.Errorf("actor filter = %v, want %v", auditActions(byActor), want)
 	}
 	for _, e := range byActor.Items {
@@ -191,9 +191,10 @@ func TestListAuditEvents(t *testing.T) {
 	expectProblem(t, ownerC.get("/api/v1/audit-events?"+url.Values{"from": {inHour}, "to": {hourAgo}}.Encode()), http.StatusUnprocessableEntity, "validation_failed")
 	expectProblem(t, ownerC.get("/api/v1/audit-events?limit=201"), http.StatusUnprocessableEntity, "validation_failed")
 
-	// Pagination: every entry exactly once, newest first. (2 sign-ins + 4 location events.)
-	if len(all.Items) != 6 || all.NextCursor != nil {
-		t.Fatalf("all entries = %v (next_cursor %v), want 6 on one page", auditActions(all), all.NextCursor)
+	// Pagination: every entry exactly once, newest first. (2 sign-ins and their 2 MFA setups
+	// + 4 location events.)
+	if len(all.Items) != 8 || all.NextCursor != nil {
+		t.Fatalf("all entries = %v (next_cursor %v), want 8 on one page", auditActions(all), all.NextCursor)
 	}
 	var paged []uuid.UUID
 	q := url.Values{"limit": {"4"}}
@@ -221,7 +222,7 @@ func TestListAuditEvents(t *testing.T) {
 	// Another organisation's owner sees none of it.
 	outsiderC := h.signedIn(t, outsider.Email)
 	theirs := auditEvents(t, outsiderC, url.Values{"limit": {"200"}})
-	if !slices.Equal(auditActions(theirs), []string{"auth.login_succeeded"}) {
+	if !slices.Equal(auditActions(theirs), []string{"auth.mfa_enabled", "auth.login_succeeded"}) {
 		t.Errorf("other organisation sees %v, want only its own sign-in", auditActions(theirs))
 	}
 	for _, q := range []url.Values{{"target_id": {loc.Id.String()}}, {"actor_user_id": {admin.UserID.String()}}} {

@@ -1,21 +1,29 @@
-import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
-import { LogOut } from "lucide-react";
+import { Link, Outlet, createFileRoute, redirect, useMatchRoute } from "@tanstack/react-router";
+import { LogOut, ShieldCheck } from "lucide-react";
 
 import { isApiError } from "@/api/client";
 import { AppNav } from "@/components/shell/app-nav";
 import { LocationSwitcher, OrganisationPicker, OrganisationSwitcher } from "@/components/shell/switchers";
 import { useSignOut } from "@/components/shell/use-switch-session";
 import { Button } from "@/components/ui/button";
-import { sessionQuery, useSession } from "@/lib/session";
+import { nextStepFor } from "@/lib/auth";
+import { sessionQuery, useSession, type Session } from "@/lib/session";
 
-/** Layout for every signed-in screen. Loads the session first; no session means sign in. */
+/**
+ * Layout for every signed-in screen. Loads the session first: no session means sign in, and a
+ * pending one (second factor not done) goes to its MFA step.
+ */
 export const Route = createFileRoute("/_app")({
   beforeLoad: async ({ context, location }) => {
+    let session: Session;
     try {
-      await context.queryClient.ensureQueryData(sessionQuery);
+      session = await context.queryClient.ensureQueryData(sessionQuery);
     } catch (err) {
       if (isApiError(err, 401)) throw redirect({ to: "/login", search: { redirect: location.href }, replace: true });
       throw err;
+    }
+    if (session.mfa_status !== "verified") {
+      throw redirect({ ...nextStepFor(session.mfa_status, location.href), replace: true });
     }
   },
   component: AppLayout,
@@ -25,6 +33,8 @@ function AppLayout() {
   const session = useSession();
   const signOut = useSignOut();
   const hasOrg = session.active_organisation_id !== null;
+  // Security is the user's own, so it works without an organisation too.
+  const onSecurity = Boolean(useMatchRoute()({ to: "/security" }));
 
   return (
     <div className="flex min-h-svh flex-col bg-background text-foreground">
@@ -38,6 +48,12 @@ function AppLayout() {
         )}
         <div className="ml-auto flex items-center gap-2 text-sm">
           <span className="hidden text-muted-foreground sm:inline">{session.user.name}</span>
+          <Button variant="ghost" size="sm" asChild>
+            <Link to="/security">
+              <ShieldCheck aria-hidden />
+              Security
+            </Link>
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
             <LogOut aria-hidden />
             Sign out
@@ -53,6 +69,10 @@ function AppLayout() {
             <Outlet />
           </main>
         </div>
+      ) : onSecurity ? (
+        <main className="flex-1 p-4 md:p-6">
+          <Outlet />
+        </main>
       ) : (
         <main className="flex-1 p-4">
           <OrganisationPicker session={session} />

@@ -4,7 +4,7 @@ Practice management software for Australian dental practices, run as one shared 
 
 > **Status: early development.** Phase 0, the platform foundation, is finished:
 > - practices and locations;
-> - sign-in, invitations and password reset;
+> - sign-in, invitations and password reset, with required multi-factor authentication;
 > - roles and permissions;
 > - an audit log.
 >
@@ -34,7 +34,7 @@ Browser ──> Vite :5173 ──/api──> Go API :8080 ──> Postgres :5433
 2. **Clinic scope:** a member limited to some clinics gets 404 for the others.
 3. **Row-level security in Postgres.** Every query runs in a transaction tagged with the active practice, so another practice's rows are invisible.
 
-Sign-in uses server-side sessions in an HttpOnly cookie, not JWTs, so deactivating someone takes effect on their next request. Every change to practice data writes an append-only audit entry in the same transaction, which the Australian Privacy Act requires for health information. Patient records are audited when they're read too: every patient view (`patient.viewed`) and every list or search (`patient.listed`, with the search term and result count). If the audit entry can't be written, the request fails and no patient data is returned.
+Sign-in uses server-side sessions in an HttpOnly cookie, not JWTs, so deactivating someone takes effect on their next request. Every user also needs a code from an authenticator app (TOTP): a correct password only gives a *pending* session that can do nothing but finish MFA, and a valid code turns it into a full session with a new cookie (see `openspec/changes/add-mfa/design.md`). Every change to practice data writes an append-only audit entry in the same transaction, which the Australian Privacy Act requires for health information. Patient records are audited when they're read too: every patient view (`patient.viewed`) and every list or search (`patient.listed`, with the search term and result count). If the audit entry can't be written, the request fails and no patient data is returned.
 
 ## Run it locally
 
@@ -57,6 +57,14 @@ Open http://localhost:5173 and sign in with password `demo-password-123`:
 - **`owner@demo.local`** can do everything.
 - **`frontdesk@demo.local`** is limited to the Parramatta clinic and sees no Settings.
 
+Sign-in then asks for an authenticator code. Both demo users share one fixed, public authenticator secret, `DEMOTOTPSECRETDEMOTOTPSECRET2345` (dev only). Either add it to an authenticator app (`task seed` prints an `otpauth://` link) or print the current code:
+
+```bash
+task mfa:code -- owner@demo.local
+```
+
+A code works only once: if you sign in twice within the same 30 seconds, the second sign-in rejects it as a replay, so wait for the next code. `mfa:code` and `task seed` refuse to run unless `APP_ORIGIN` is a localhost address, and `mfa:code` only works for the two demo users. To try setting MFA up from scratch, run `task mfa:reset -- frontdesk@demo.local` and sign in as front desk: you'll get a QR code to scan and 10 recovery codes to save. Your own **Security** page (top right) generates new recovery codes.
+
 Both can open **Patients** in the side menu. The seed adds 20 obviously fictional patients, numbered 1001 to 1020, across both clinics. Patients belong to the whole practice, so front desk also finds the Sydney CBD patients. Search by name (try `sampleton`), patient number (`1003`), phone digits (`0491570156`) or date of birth (`1985-04-12`). Kiri Lorem (1011 and 1012) is a confirmed duplicate pair: create another "Kiri Lorem" born `1990-05-05` to see the duplicate warning. Silas Bygone (1020) is archived; tick **Show archived** to see him. Signed in as owner, every patient search and view appears in **Settings → Audit log**.
 
 | Permission | Roles | Allows |
@@ -71,7 +79,10 @@ Invitation and reset emails land in Mailpit at http://localhost:8025. The API's 
 ```bash
 curl -c cookies.txt -H 'Content-Type: application/json' \
   -d '{"email":"owner@demo.local","password":"demo-password-123"}' \
-  http://localhost:8080/api/v1/auth/login
+  http://localhost:8080/api/v1/auth/login                    # pending session: mfa_status verification_required
+curl -b cookies.txt -c cookies.txt -H 'Content-Type: application/json' \
+  -d "{\"code\":\"$(task -s mfa:code -- owner@demo.local)\"}" \
+  http://localhost:8080/api/v1/auth/mfa/verify               # full session, new cookie
 curl -b cookies.txt http://localhost:8080/api/v1/locations   # front desk would see only Parramatta
 ```
 
@@ -102,7 +113,9 @@ ssh -N -L 5433:127.0.0.1:5433 -L 5434:127.0.0.1:5434 -L 1025:127.0.0.1:1025 -L 8
 |---|---|
 | `task up` / `task down` | Start / stop the Docker services (data is kept) |
 | `task migrate` | Apply migrations. `task migrate -- status` shows where you are, `-- reset` wipes the tables |
-| `task seed` | Create the demo practice, clinics, users and patients |
+| `task seed` | Create the demo practice, clinics, users and patients, with demo MFA (localhost only) |
+| `task mfa:code -- EMAIL` | Print the current authenticator code for a demo user (localhost only) |
+| `task mfa:reset -- EMAIL` | Operator reset: clear a user's MFA and recovery codes and sign them out everywhere; they set MFA up again at next sign-in. For someone who lost both their phone and their recovery codes |
 | `task dev` | Run the API and the web app |
 | `task gen` | Regenerate code after changing `api/openapi.yaml` or `backend/queries/*.sql` |
 | `task test` | Go tests against a throwaway test database on :5434, then Vitest |
@@ -113,7 +126,7 @@ ssh -N -L 5433:127.0.0.1:5433 -L 5434:127.0.0.1:5434 -L 1025:127.0.0.1:1025 -L 8
 ```
 api/openapi.yaml        API contract: change this first, then `task gen`
 backend/
-  cmd/dentalctl/        the one backend program: serve | migrate | seed | org create
+  cmd/dentalctl/        the one backend program: serve | migrate | seed | org create | mfa reset | mfa code
   migrations/           numbered SQL files, embedded in the binary
   queries/              hand-written SQL that sqlc turns into Go
   internal/
@@ -147,7 +160,9 @@ Each phase is one or more OpenSpec changes. Delivery is MVP first: ship a thin w
 
 Later: claims through HICAPS and Medicare, SMS reminders, online booking.
 
-**Before any real patient data:** multi-factor authentication must be added, as its own change, `add-mfa`. Until it's merged, use only the seeded fictional patients: a stolen password would otherwise expose every patient in the practice.
+**Before any real patient data:** ~~multi-factor authentication must be added, as its own change, `add-mfa`.~~ Done: `add-mfa` requires an authenticator code from every user.
+
+**`MFA_ENCRYPTION_KEY`** (32 random bytes, base64, in `.env`) encrypts every user's authenticator secret, and the API refuses to start without it. `.env.example` has a fixed key for local development only; generate a real one per environment with `openssl rand -base64 32`. **Back it up with the database:** if the key is lost, no stored secret can be read and every user is locked out until an operator runs `dentalctl mfa reset` for each of them. Key rotation is a follow-up.
 
 **Known gaps from Phase 0:**
 - Lists load at most 200 rows with no paging.

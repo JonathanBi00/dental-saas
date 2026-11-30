@@ -179,6 +179,82 @@ paths:
               schema: { $ref: '#/components/schemas/SessionInfo' }
         default: { $ref: '#/components/responses/Problem' }
 
+  /auth/mfa/setup:
+    post:
+      operationId: startMfaSetup
+      tags: [auth]
+      summary: Start authenticator-app setup for a pending session that has no MFA yet
+      description: |
+        Creates (or replaces) an unconfirmed TOTP secret for the session's user. Only for a
+        pending session with `mfa_status` `setup_required`; 409 once MFA is set up.
+      responses:
+        '200':
+          description: The new secret, for a QR code or manual entry
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaSetup' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /auth/mfa/setup/confirm:
+    post:
+      operationId: confirmMfaSetup
+      tags: [auth]
+      summary: Confirm setup with a code, turning the session into a full session
+      description: |
+        A wrong code is a 422 and setup can be retried. On success the session token is rotated
+        (new cookie) and the 10 recovery codes are returned. They are never shown again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaCodeRequest' }
+      responses:
+        '200':
+          description: MFA set up and signed in. Sets a new session cookie.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MfaSetupComplete' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /auth/mfa/verify:
+    post:
+      operationId: verifyMfa
+      tags: [auth]
+      summary: Submit an authenticator code or a recovery code to finish signing in
+      description: |
+        A 6-digit code is checked as an authenticator code; a 10-character code (hyphen
+        optional) as a recovery code. A wrong code is a 401 `/problems/mfa-invalid-code` with
+        `attempts_remaining`. The 5th wrong code revokes the session and clears the cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MfaCodeRequest' }
+      responses:
+        '200':
+          description: Signed in. Sets a new session cookie.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SetCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionInfo' }
+        default: { $ref: '#/components/responses/Problem' }
+
+  /auth/mfa/recovery-codes:
+    post:
+      operationId: regenerateRecoveryCodes
+      tags: [auth]
+      summary: Replace the signed-in user's recovery codes with 10 new ones
+      responses:
+        '200':
+          description: The new codes. Every earlier code stops working.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RecoveryCodes' }
+        default: { $ref: '#/components/responses/Problem' }
+
   # ----------------------------------------------------------- locations
   /locations:
     get:
@@ -652,6 +728,29 @@ components:
       description: |
         Where the session is in sign-in. Until it is `verified`, the session is pending: it has
         no memberships or permissions, and only the MFA endpoints, `getSession` and `logout` work.
+    MfaSetup:
+      type: object
+      required: [secret, otpauth_uri]
+      properties:
+        secret: { type: string, description: Base32 TOTP secret for manual entry }
+        otpauth_uri: { type: string, description: 'otpauth:// URI to render as a QR code' }
+    MfaCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code: { type: string, description: 6-digit authenticator code, or a recovery code on verify }
+    RecoveryCodes:
+      type: object
+      required: [recovery_codes]
+      properties:
+        recovery_codes:
+          type: array
+          items: { type: string }
+          description: 10 single-use codes formatted xxxxx-xxxxx
+    MfaSetupComplete:
+      allOf:
+        - $ref: '#/components/schemas/SessionInfo'
+        - $ref: '#/components/schemas/RecoveryCodes'
     InvitationPreview:
       type: object
       required: [organisation_name, email, role, expires_at, existing_account]
@@ -1054,6 +1153,16 @@ components:
           required: [mfa_status]
           properties:
             mfa_status: { $ref: '#/components/schemas/MfaStatus' }
+    MfaInvalidCodeProblem:
+      description: |
+        Problem with type `/problems/mfa-invalid-code` (401) from `verifyMfa`. The session stays
+        pending while `attempts_remaining` > 0; at 0 it has been revoked.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [attempts_remaining]
+          properties:
+            attempts_remaining: { type: integer }
     PossibleDuplicateProblem:
       description: 'Problem with type `/problems/possible-duplicate`'
       allOf:

@@ -157,6 +157,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/mfa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start authenticator-app setup for a pending session that has no MFA yet
+         * @description Creates (or replaces) an unconfirmed TOTP secret for the session's user. Only for a
+         *     pending session with `mfa_status` `setup_required`; 409 once MFA is set up.
+         */
+        post: operations["startMfaSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mfa/setup/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm setup with a code, turning the session into a full session
+         * @description A wrong code is a 422 and setup can be retried. On success the session token is rotated
+         *     (new cookie) and the 10 recovery codes are returned. They are never shown again.
+         */
+        post: operations["confirmMfaSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mfa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit an authenticator code or a recovery code to finish signing in
+         * @description A 6-digit code is checked as an authenticator code; a 10-character code (hyphen
+         *     optional) as a recovery code. A wrong code is a 401 `/problems/mfa-invalid-code` with
+         *     `attempts_remaining`. The 5th wrong code revokes the session and clears the cookie.
+         */
+        post: operations["verifyMfa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/mfa/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace the signed-in user's recovery codes with 10 new ones */
+        post: operations["regenerateRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/locations": {
         parameters: {
             query?: never;
@@ -491,6 +572,21 @@ export interface components {
          * @enum {string}
          */
         MfaStatus: "setup_required" | "verification_required" | "verified";
+        MfaSetup: {
+            /** @description Base32 TOTP secret for manual entry */
+            secret: string;
+            /** @description otpauth:// URI to render as a QR code */
+            otpauth_uri: string;
+        };
+        MfaCodeRequest: {
+            /** @description 6-digit authenticator code */
+            code: string;
+        };
+        RecoveryCodes: {
+            /** @description 10 single-use codes formatted xxxxx-xxxxx */
+            recovery_codes: string[];
+        };
+        MfaSetupComplete: components["schemas"]["SessionInfo"] & components["schemas"]["RecoveryCodes"];
         InvitationPreview: {
             organisation_name: string;
             email: string;
@@ -754,6 +850,13 @@ export interface components {
         MfaRequiredProblem: components["schemas"]["Problem"] & {
             mfa_status: components["schemas"]["MfaStatus"];
         };
+        /**
+         * @description Problem with type `/problems/mfa-invalid-code` (401) from `verifyMfa`. The session stays
+         *     pending while `attempts_remaining` > 0; at 0 it has been revoked.
+         */
+        MfaInvalidCodeProblem: components["schemas"]["Problem"] & {
+            attempts_remaining: number;
+        };
         /** @description Problem with type `/problems/possible-duplicate` */
         PossibleDuplicateProblem: components["schemas"]["Problem"] & {
             matches: components["schemas"]["PatientMatch"][];
@@ -995,6 +1098,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    startMfaSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new secret, for a QR code or manual entry */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaSetup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmMfaSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description MFA set up and signed in. Sets a new session cookie. */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SetCookie"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaSetupComplete"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    verifyMfa: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MfaCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. Sets a new session cookie. */
+            200: {
+                headers: {
+                    "Set-Cookie": components["headers"]["SetCookie"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    regenerateRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The new codes. Every earlier code stops working. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
                 };
             };
             default: components["responses"]["Problem"];

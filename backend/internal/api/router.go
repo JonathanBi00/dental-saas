@@ -47,9 +47,10 @@ var publicOps = map[string]bool{
 // sessionOps need a session but not a usable active organisation, so a user whose
 // membership was deactivated can still see their session, switch away, or sign out.
 var sessionOps = map[string]bool{
-	"GetSession":         true,
-	"SwitchOrganisation": true,
-	"Logout":             true,
+	"GetSession":              true,
+	"SwitchOrganisation":      true,
+	"Logout":                  true,
+	"RegenerateRecoveryCodes": true, // MFA belongs to the user, not an organisation
 }
 
 // pendingOps are the only operations a pending session (second factor not yet verified) may
@@ -126,6 +127,11 @@ func (s *Server) authenticate(f gen.StrictHandlerFunc, op string) gen.StrictHand
 			}
 			return nil, err
 		}
-		return f(access.WithPrincipal(ctx, p), w, r, req)
+		res, err := f(access.WithPrincipal(ctx, p), w, r, req)
+		if err != nil && identity.ClearsSession(err) {
+			// e.g. the session was just revoked for too many wrong MFA codes.
+			w.Header().Add("Set-Cookie", s.d.Identity.ClearCookie())
+		}
+		return res, err
 	}
 }

@@ -114,3 +114,13 @@ func hashRecoveryCode(code string) []byte {
 	h := sha256.Sum256([]byte(normaliseRecoveryCode(code)))
 	return h[:]
 }
+
+// EncryptSecret seals a TOTP secret for userID with key, as stored in user_mfa. For the seed,
+// which enrols demo users outside the API.
+func EncryptSecret(key []byte, userID uuid.UUID, secret string) ([]byte, error) {
+	b, err := newSecretBox(key)
+	if err != nil {
+		return nil, err
+	}
+	return b.seal(userID, []byte(secret)), nil
+}

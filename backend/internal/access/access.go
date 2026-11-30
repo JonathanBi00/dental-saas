@@ -62,6 +62,9 @@ type Principal struct {
 	// MFAPending is "" for a full session. For a session still waiting for its second factor
 	// it is "setup_required" or "verification_required", and the principal has no organisation.
 	MFAPending string
+	// PendingOrgID is the organisation a pending session will open once verified. Used only
+	// to file MFA audit entries under it; it grants nothing.
+	PendingOrgID uuid.UUID
 
 	// Set only when the session has an active organisation the user can act in.
 	OrgID            uuid.UUID

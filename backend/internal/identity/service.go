@@ -40,10 +40,16 @@ type Service struct {
 	Mail      mail.Sender
 	AppOrigin string // base URL for links in emails
 	Now       func() time.Time
+	box       secretBox // encrypts TOTP secrets at rest
 }
 
-func New(pool *db.Pool, sender mail.Sender, appOrigin string) *Service {
-	return &Service{DB: pool, Mail: sender, AppOrigin: strings.TrimRight(appOrigin, "/"), Now: time.Now}
+// New returns the identity service. mfaKey is MFA_ENCRYPTION_KEY (32 bytes).
+func New(pool *db.Pool, sender mail.Sender, appOrigin string, mfaKey []byte) (*Service, error) {
+	box, err := newSecretBox(mfaKey)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{DB: pool, Mail: sender, AppOrigin: strings.TrimRight(appOrigin, "/"), Now: time.Now, box: box}, nil
 }
 
 func normaliseEmail(e string) string { return strings.TrimSpace(e) }
@@ -227,9 +233,13 @@ func (s *Service) pendingPrincipal(ctx context.Context, tx *db.Tx, sess store.Se
 	if err != nil {
 		return access.Principal{}, err
 	}
-	return access.Principal{
+	p := access.Principal{
 		SessionID: sess.ID, UserID: user.ID, Email: user.Email, Name: user.Name, MFAPending: sess.MfaState,
-	}, nil
+	}
+	if sess.ActiveOrgID != nil {
+		p.PendingOrgID = *sess.ActiveOrgID
+	}
+	return p, nil
 }
 
 // principal builds the caller for a session inside tx (which it switches to the session's user

@@ -120,6 +120,60 @@ func (s *Server) AcceptInvitation(ctx context.Context, req gen.AcceptInvitationR
 	return gen.AcceptInvitation200JSONResponse{Body: toSessionInfo(info), Headers: gen.AcceptInvitation200ResponseHeaders{SetCookie: &cookie}}, nil
 }
 
+// -------------------------------------------------------------------------- mfa
+
+func (s *Server) StartMfaSetup(ctx context.Context, _ gen.StartMfaSetupRequestObject) (gen.StartMfaSetupResponseObject, error) {
+	setup, err := s.d.Identity.StartMFASetup(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return gen.StartMfaSetup200JSONResponse{Secret: setup.Secret, OtpauthUri: setup.OTPAuthURI}, nil
+}
+
+func (s *Server) ConfirmMfaSetup(ctx context.Context, req gen.ConfirmMfaSetupRequestObject) (gen.ConfirmMfaSetupResponseObject, error) {
+	token, codes, err := s.d.Identity.ConfirmMFASetup(ctx, req.Body.Code)
+	if err != nil {
+		return nil, err
+	}
+	info, err := s.d.Identity.InfoForToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	si := toSessionInfo(info)
+	body := gen.MfaSetupComplete{
+		User: si.User, Memberships: si.Memberships, ActiveOrganisationId: si.ActiveOrganisationId,
+		ActiveLocationId: si.ActiveLocationId, Permissions: si.Permissions,
+		AccessibleLocationIds: si.AccessibleLocationIds, MfaStatus: si.MfaStatus, RecoveryCodes: codes,
+	}
+	if si.Role != nil {
+		r := gen.MfaSetupCompleteRole(*si.Role)
+		body.Role = &r
+	}
+	cookie := s.d.Identity.Cookie(token)
+	return gen.ConfirmMfaSetup200JSONResponse{Body: body, Headers: gen.ConfirmMfaSetup200ResponseHeaders{SetCookie: &cookie}}, nil
+}
+
+func (s *Server) VerifyMfa(ctx context.Context, req gen.VerifyMfaRequestObject) (gen.VerifyMfaResponseObject, error) {
+	token, err := s.d.Identity.VerifyMFA(ctx, req.Body.Code)
+	if err != nil {
+		return nil, err
+	}
+	info, err := s.d.Identity.InfoForToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	cookie := s.d.Identity.Cookie(token)
+	return gen.VerifyMfa200JSONResponse{Body: toSessionInfo(info), Headers: gen.VerifyMfa200ResponseHeaders{SetCookie: &cookie}}, nil
+}
+
+func (s *Server) RegenerateRecoveryCodes(ctx context.Context, _ gen.RegenerateRecoveryCodesRequestObject) (gen.RegenerateRecoveryCodesResponseObject, error) {
+	codes, err := s.d.Identity.RegenerateRecoveryCodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return gen.RegenerateRecoveryCodes200JSONResponse{RecoveryCodes: codes}, nil
+}
+
 // -------------------------------------------------------------------- locations
 
 func (s *Server) ListLocations(ctx context.Context, req gen.ListLocationsRequestObject) (gen.ListLocationsResponseObject, error) {

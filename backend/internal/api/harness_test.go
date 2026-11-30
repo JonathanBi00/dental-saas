@@ -3,6 +3,8 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/base32"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -25,7 +27,6 @@ import (
 	"dentalsaas/internal/identity"
 	"dentalsaas/internal/patients"
 	"dentalsaas/internal/platform/httpx"
-	"dentalsaas/internal/platform/ids"
 	"dentalsaas/internal/platform/mail"
 	"dentalsaas/internal/platform/testdb"
 	"dentalsaas/internal/tenancy"
@@ -58,14 +59,20 @@ type harness struct {
 	srv   *httptest.Server
 	mail  *mail.Recorder
 	clock *clock
+
+	mfaMu sync.Mutex
+	mfa   map[uuid.UUID]*authenticator
 }
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	env := testdb.Start(t)
-	h := &harness{t: t, env: env, mail: &mail.Recorder{}, clock: &clock{now: time.Now()}}
+	h := &harness{t: t, env: env, mail: &mail.Recorder{}, clock: &clock{now: time.Now()}, mfa: map[uuid.UUID]*authenticator{}}
 
-	ident := identity.New(env.Pool, h.mail, appOrigin)
+	ident, err := identity.New(env.Pool, h.mail, appOrigin, testdb.MFAKey)
+	if err != nil {
+		t.Fatal(err)
+	}
 	ident.Now = h.clock.Now
 	ten := tenancy.New(env.Pool)
 	ten.Now = h.clock.Now
@@ -210,27 +217,102 @@ func (c *client) login(t *testing.T, email, password string) gen.SessionInfo {
 	return c.session(t)
 }
 
-// enableMFA marks userID as having MFA set up, so their sign-ins ask for a code.
-// The secret is a placeholder: nothing decrypts it until the verify endpoint exists.
-func (h *harness) enableMFA(t *testing.T, userID uuid.UUID) {
+// newTOTPSecret returns a random base32 secret (20 bytes), as an authenticator app would get.
+func newTOTPSecret(t *testing.T) string {
 	t.Helper()
-	h.superuser(t, func(ctx context.Context, conn *pgx.Conn) error {
-		_, err := conn.Exec(ctx, `INSERT INTO user_mfa (user_id, secret_ciphertext, enabled_at) VALUES ($1, '\x00', now())`, userID)
-		return err
-	})
+	b := make([]byte, 20)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(b)
 }
 
-// completeMFA turns c's pending session into a full one.
-// Stopgap until the verify endpoint exists (add-mfa task 3.3): it marks the session
-// verified directly instead of submitting a code.
-func (c *client) completeMFA(t *testing.T) {
+// authenticator stands in for a user's phone: their secret and the last time step the harness
+// used, so it never submits a code the server would reject as a replay.
+type authenticator struct {
+	secret   string
+	lastStep int64
+	recovery []string // from setup, if the harness did it
+}
+
+// enableMFA sets userID up with MFA (a random secret of their own), so their sign-ins ask for
+// a code.
+func (h *harness) enableMFA(t *testing.T, userID uuid.UUID) {
 	t.Helper()
-	hash := ids.HashToken(c.sessionCookie())
-	c.h.superuser(t, func(ctx context.Context, conn *pgx.Conn) error {
-		_, err := conn.Exec(ctx, `UPDATE sessions SET mfa_state = 'verified', expires_at = $2 WHERE token_hash = $1`,
-			hash, c.h.clock.Now().Add(identity.AbsoluteTimeout))
+	secret := newTOTPSecret(t)
+	sealed, err := identity.EncryptSecret(testdb.MFAKey, userID, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.superuser(t, func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, `INSERT INTO user_mfa (user_id, secret_ciphertext, enabled_at) VALUES ($1, $2, now())`, userID, sealed)
 		return err
 	})
+	h.setAuthenticator(userID, secret)
+}
+
+func (h *harness) setAuthenticator(userID uuid.UUID, secret string) *authenticator {
+	h.mfaMu.Lock()
+	defer h.mfaMu.Unlock()
+	a := &authenticator{secret: secret}
+	h.mfa[userID] = a
+	return a
+}
+
+func (h *harness) authenticatorFor(t *testing.T, userID uuid.UUID) *authenticator {
+	t.Helper()
+	h.mfaMu.Lock()
+	defer h.mfaMu.Unlock()
+	a, ok := h.mfa[userID]
+	if !ok {
+		t.Fatalf("no authenticator for user %s: set MFA up through the harness first", userID)
+	}
+	return a
+}
+
+// code returns a valid, unused code for userID at the harness clock. If every step the server
+// would accept now is used up, it moves the clock on 30 seconds.
+func (h *harness) code(t *testing.T, userID uuid.UUID) string {
+	t.Helper()
+	a := h.authenticatorFor(t, userID)
+	cur := h.clock.Now().Unix() / 30
+	step := max(cur-1, a.lastStep+1)
+	if step > cur+1 {
+		h.clock.Advance(30 * time.Second)
+		step = a.lastStep + 1
+	}
+	a.lastStep = step
+	c, err := identity.TOTPCode(a.secret, time.Unix(step*30, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// setupMFA sets up MFA from c's pending setup_required session and returns the confirm response.
+func (c *client) setupMFA(t *testing.T) gen.MfaSetupComplete {
+	t.Helper()
+	var setup gen.MfaSetup
+	expect(t, c.post("/api/v1/auth/mfa/setup", nil), http.StatusOK, &setup)
+	userID := c.session(t).User.Id
+	a := c.h.setAuthenticator(userID, setup.Secret)
+	var done gen.MfaSetupComplete
+	expect(t, c.post("/api/v1/auth/mfa/setup/confirm", map[string]string{"code": c.h.code(t, userID)}), http.StatusOK, &done)
+	a.recovery = done.RecoveryCodes
+	return done
+}
+
+// completeMFA turns c's pending session into a full one through the real endpoints: setup
+// (as a new user's phone would) or a code from the user's authenticator.
+func (c *client) completeMFA(t *testing.T) {
+	t.Helper()
+	s := c.session(t)
+	switch s.MfaStatus {
+	case gen.SetupRequired:
+		c.setupMFA(t)
+	case gen.VerificationRequired:
+		expect(t, c.post("/api/v1/auth/mfa/verify", map[string]string{"code": c.h.code(t, s.User.Id)}), http.StatusOK, nil)
+	}
 }
 
 // signedIn returns a client signed in as email (password testdb.Password).
