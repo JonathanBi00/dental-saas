@@ -2,7 +2,7 @@ name: dental-saas
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -10,7 +10,10 @@ services:
     ports:
       - "5433:5432" # 5432 is often taken by a local Postgres install
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 18+ images keep data in a versioned subdirectory (/var/lib/postgresql/19/docker),
+      # so the volume mounts one level up. A volume from an older major version can't be
+      # reused: dump and restore it, or remove it and run `task migrate` and `task seed`.
+      - pgdata:/var/lib/postgresql
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d dental"]
@@ -21,7 +24,7 @@ services:
   # Throwaway Postgres for `task test`. Data lives in memory and is lost on restart; each
   # test package creates its own database here and drops it when done.
   postgres-test:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     command: postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off
     environment:
       POSTGRES_USER: postgres
@@ -30,7 +33,7 @@ services:
     ports:
       - "5434:5432"
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     volumes:
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:

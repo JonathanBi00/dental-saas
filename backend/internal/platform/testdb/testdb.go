@@ -128,7 +128,7 @@ func startContainer(ctx context.Context) (*Env, error) {
 	_, file, _, _ := runtime.Caller(0)
 	initScript := filepath.Join(filepath.Dir(file), "..", "..", "..", "..", "db", "init", "01-roles.sql")
 
-	c, err := postgres.Run(ctx, "postgres:17-alpine",
+	c, err := postgres.Run(ctx, "postgres:19-alpine",
 		postgres.WithInitScripts(initScript),
 		postgres.WithDatabase("postgres"),
 		postgres.WithUsername("postgres"),
