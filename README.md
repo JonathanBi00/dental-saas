@@ -23,7 +23,7 @@ Browser ──> Vite :5173 ──/api──> Go API :8080 ──> Postgres :5433
 | API contract | `api/openapi.yaml` | OpenAPI 3. `task gen` turns it into Go server code and TypeScript types, so the two sides can't drift apart. |
 | Backend | `backend/` | Go standard library HTTP, pgx + sqlc (plain SQL, typed Go), goose migrations, `log/slog` |
 | Web app | `frontend/` | React 19, Vite, TypeScript, TanStack Router + Query, Tailwind + shadcn/ui, React Hook Form + Zod |
-| Database | Docker | PostgreSQL 17 |
+| Database | Docker | PostgreSQL 19 |
 | Local services | `docker-compose.yml` | Postgres (dev and test), SeaweedFS (S3-compatible files, unused until Phase 6), Mailpit |
 | Plans and specs | `openspec/` | [OpenSpec](https://openspec.dev/): every change is planned before it's coded |
 

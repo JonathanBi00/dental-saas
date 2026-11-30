@@ -10,7 +10,10 @@ services:
     ports:
       - "5433:5432" # 5432 is often taken by a local Postgres install
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # 18+ images keep data in a versioned subdirectory (/var/lib/postgresql/19/docker),
+      # so the volume mounts one level up. A volume from an older major version can't be
+      # reused: dump and restore it, or remove it and run `task migrate` and `task seed`.
+      - pgdata:/var/lib/postgresql
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d dental"]
@@ -30,7 +33,7 @@ services:
     ports:
       - "5434:5432"
     tmpfs:
-      - /var/lib/postgresql/data
+      - /var/lib/postgresql
     volumes:
       - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
