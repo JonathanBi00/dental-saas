@@ -22,7 +22,7 @@ env:
 jobs:
   backend-lint:
     name: Backend lint
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,11 +45,15 @@ jobs:
 
   backend-test:
     name: Backend tests
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 15
     env:
+      # Own compose project and ports (see .github/ci/compose.ci.yml) so CI never touches
+      # the dev stack running on the same Docker host as the self-hosted runner.
+      COMPOSE_PROJECT_NAME: ci-${{ github.run_id }}-${{ github.run_attempt }}-backend-test
+      COMPOSE_FILE: docker-compose.yml:.github/ci/compose.ci.yml
       # Same throwaway Postgres as `task test`, so CI and local runs behave alike.
-      TESTDB_ADMIN_URL: postgres://postgres:postgres@localhost:5434/postgres?sslmode=disable
+      TESTDB_ADMIN_URL: postgres://postgres:postgres@localhost:15434/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -85,10 +89,13 @@ jobs:
       - name: Postgres logs on failure
         if: failure()
         run: docker compose logs postgres-test
+      - name: Stop test Postgres
+        if: always()
+        run: docker compose down -v --remove-orphans
 
   govulncheck:
     name: Go vulnerabilities
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -102,7 +109,7 @@ jobs:
 
   codegen:
     name: Generated code is up to date
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,7 +139,7 @@ jobs:
 
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 10
     defaults:
       run:
@@ -156,8 +163,16 @@ jobs:
 
   smoke:
     name: Migrations and API smoke test
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 10
+    env:
+      # smoke.sh resets the database, so it must never reach the dev stack's Postgres.
+      COMPOSE_PROJECT_NAME: ci-${{ github.run_id }}-${{ github.run_attempt }}-smoke
+      COMPOSE_FILE: docker-compose.yml:.github/ci/compose.ci.yml
+      DATABASE_URL: postgres://dental_app:dental_app@localhost:15433/dental?sslmode=disable
+      MIGRATE_DATABASE_URL: postgres://dental_owner:dental_owner@localhost:15433/dental?sslmode=disable
+      SMTP_PORT: "11025"
+      HTTP_ADDR: 127.0.0.1:18080
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -175,10 +190,13 @@ jobs:
         run: |
           cat "${{ runner.temp }}/api.log" || true
           docker compose logs postgres
+      - name: Stop Postgres and Mailpit
+        if: always()
+        run: docker compose down -v --remove-orphans
 
   openspec:
     name: OpenSpec validate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -190,7 +208,7 @@ jobs:
 
   secrets:
     name: Secret scan
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -204,7 +222,7 @@ jobs:
     name: CI passed
     if: always()
     needs: [backend-lint, backend-test, govulncheck, codegen, frontend, smoke, openspec, secrets]
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, homelab]
     timeout-minutes: 2
     steps:
       - name: Check job results

@@ -1,0 +1,17 @@
+# CI only (self-hosted runner). The homelab runner shares a Docker host with the dev stack,
+# which already publishes 5433/5434/1025/8025. CI jobs use their own compose project
+# (COMPOSE_PROJECT_NAME) and these ports, so they never touch the dev containers or data.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:15433:5432"
+  postgres-test:
+    ports: !override
+      - "127.0.0.1:15434:5432"
+  objectstore:
+    ports: !override
+      - "127.0.0.1:18333:8333"
+  mailpit:
+    ports: !override
+      - "127.0.0.1:11025:1025"
+      - "127.0.0.1:18025:8025"
