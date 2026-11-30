@@ -13,6 +13,7 @@ Every PR adds a line under **Unreleased**, in the matching group: Added, Changed
 
 ### Changed
 - `task lint` also runs golangci-lint when it's installed.
+- Upgraded Postgres from 17 to 19 (dev, test and testcontainers). The data volume now mounts at `/var/lib/postgresql`. **Existing dev databases don't carry over:** run `docker compose down`, `docker volume rm dental-saas_pgdata`, `task up`, `task migrate` and `task seed`.
 
 ### Security
 - Pinned the Go toolchain to 1.26.11. Go 1.26.2 had 29 known standard library vulnerabilities reachable from our code.
