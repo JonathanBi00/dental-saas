@@ -61,7 +61,7 @@
   - the "before any real patient data" note, now marked done.
 
   Verify that the commands in the README run as written.
-- [ ] 6.2 Run these steps:
+- [x] 6.2 Run these steps:
   1. From a clean dev database, run migrate, then seed, then dev.
   2. Sign in as `owner@demo.local` with a code from `dentalctl mfa code` and reach the patient list.
   3. Run `dentalctl mfa reset frontdesk@demo.local`. Sign in as front desk, set up MFA with an authenticator app, save the recovery codes and reach the app.
