@@ -51,6 +51,6 @@ Change the source, then run `task gen`.
 
 - Postgres is on **5433**, not 5432. Tests use **5434** through `TESTDB_ADMIN_URL`, or testcontainers if that's unset.
 - sqlc runs in Docker (`task gen` handles it). TypeScript is pinned to 5.9 for openapi-typescript.
-- Go builds with toolchain 1.26.11 from `go.mod`. `GOTOOLCHAIN=auto` downloads it.
+- Go builds with toolchain 1.26.12 from `go.mod`. `GOTOOLCHAIN=auto` downloads it.
 - Every Go test package that touches the database needs `func TestMain(m *testing.M) { testdb.Main(m) }`.
 - Multi-factor authentication is a hard prerequisite before any real patient data.
