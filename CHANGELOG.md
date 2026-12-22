@@ -21,6 +21,7 @@ Every PR adds a line under **Unreleased**, in the matching group: Added, Changed
 
 ### Security
 - Wrong MFA codes count towards the per-email sign-in lockout (5 failures in 15 minutes, passwords and codes together), and a correct password no longer resets that count: only completing MFA does. Without this, re-entering a known password gave unlimited code guesses.
+- Moved the Go toolchain to 1.26.12, which fixes GO-2026-7052 (excessive CPU use in `net/http` when handling many HTTP/2 trailers). govulncheck found it reachable from our code.
 - Pinned the Go toolchain to 1.26.11. Go 1.26.2 had 29 known standard library vulnerabilities reachable from our code.
 
 ## 2026-11-24
