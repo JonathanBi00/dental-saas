@@ -27,4 +27,8 @@ func TestMatchTOTPSkew(t *testing.T) {
 	if _, ok := matchTOTP(secret, "12345", now); ok {
 		t.Error("accepted a 5-digit code")
 	}
+	code, _ := TOTPCode(secret, now)
+	if _, ok := matchTOTP(secret, " "+code[:3]+" "+code[3:]+" ", now); !ok {
+		t.Error("rejected a correct code typed with spaces")
+	}
 }

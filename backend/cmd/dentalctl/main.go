@@ -78,7 +78,11 @@ func run(args []string) error {
 			return err
 		}
 		defer pool.Close()
-		return seed.Run(ctx, pool, cfg.AppOrigin, cfg.MFAEncryptionKey, os.Stdout)
+		key, err := cfg.MFAKey()
+		if err != nil {
+			return err
+		}
+		return seed.Run(ctx, pool, cfg.AppOrigin, key, os.Stdout)
 	case "mfa":
 		return mfaCommand(ctx, cfg, args[1:])
 	case "org":
@@ -93,6 +97,10 @@ func run(args []string) error {
 }
 
 func serve(ctx context.Context, cfg config.Config) error {
+	key, err := cfg.MFAKey()
+	if err != nil {
+		return err
+	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -100,7 +108,7 @@ func serve(ctx context.Context, cfg config.Config) error {
 	defer pool.Close()
 
 	sender := mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.MailFrom}
-	ident, err := identity.New(pool, sender, cfg.AppOrigin, cfg.MFAEncryptionKey)
+	ident, err := identity.New(pool, sender, cfg.AppOrigin, key)
 	if err != nil {
 		return err
 	}
@@ -159,6 +167,10 @@ func orgCreate(ctx context.Context, cfg config.Config, args []string) error {
 		fs.Usage()
 		return errors.New("--name and --owner-email are required")
 	}
+	key, err := cfg.MFAKey()
+	if err != nil {
+		return err
+	}
 
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -170,7 +182,7 @@ func orgCreate(ctx context.Context, cfg config.Config, args []string) error {
 	if err != nil {
 		return err
 	}
-	ids, err := identity.New(pool, mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.MailFrom}, cfg.AppOrigin, cfg.MFAEncryptionKey)
+	ids, err := identity.New(pool, mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.MailFrom}, cfg.AppOrigin, key)
 	if err != nil {
 		return err
 	}

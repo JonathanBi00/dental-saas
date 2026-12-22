@@ -45,6 +45,24 @@ Owners and admins SHALL be able to invite a person by email to their organisatio
 - **WHEN** someone opens an invitation link that has expired, been revoked, or already been used
 - **THEN** the system shows that the invitation is no longer valid and creates nothing
 
+### Requirement: Brute-force protection
+The system SHALL temporarily block sign-in for an email address after 5 consecutive failed attempts within 15 minutes, for 15 minutes. Incorrect passwords and incorrect authenticator or recovery codes count together as failed attempts. A correct password MUST NOT reset the count: only completing sign in, including MFA, does.
+
+#### Scenario: Lockout after repeated failures
+- **GIVEN** 5 failed sign-in attempts for an email within 15 minutes
+- **WHEN** a sixth attempt is made, even with the correct password
+- **THEN** the system responds with 429 and does not create a session
+
+#### Scenario: Wrong codes count towards the lockout
+- **GIVEN** 4 failed attempts for an email within 15 minutes, made up of wrong passwords and wrong codes in any mix
+- **WHEN** a fifth wrong code is submitted, even in a new pending session
+- **THEN** the email is locked for 15 minutes, the pending session is revoked, and no code is checked until the lock ends
+
+#### Scenario: A correct password does not reset the count
+- **GIVEN** 3 wrong codes for an email within 15 minutes
+- **WHEN** the user signs in again with the correct password
+- **THEN** the count stays at 3, and it is cleared only when a correct code completes sign in
+
 ## ADDED Requirements
 
 ### Requirement: MFA is required for every user

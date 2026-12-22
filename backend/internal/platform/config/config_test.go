@@ -26,11 +26,16 @@ func TestParseMFAKey(t *testing.T) {
 	}
 }
 
-// Load must fail, not fall back to a default, when the key is missing.
-func TestLoadRefusesMissingMFAKey(t *testing.T) {
+// A missing key must be an error, not a default, for the commands that use it (serve, seed,
+// org create); commands that don't, such as migrate, still load the configuration.
+func TestMissingMFAKey(t *testing.T) {
 	t.Setenv("MFA_ENCRYPTION_KEY", "")
 	t.Chdir(t.TempDir()) // no .env to fill it in
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "MFA_ENCRYPTION_KEY") {
-		t.Fatalf("Load() err = %v, want an MFA_ENCRYPTION_KEY error", err)
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() err = %v, want nil without the MFA key", err)
+	}
+	if _, err := cfg.MFAKey(); err == nil || !strings.Contains(err.Error(), "MFA_ENCRYPTION_KEY") {
+		t.Fatalf("MFAKey() err = %v, want an MFA_ENCRYPTION_KEY error", err)
 	}
 }

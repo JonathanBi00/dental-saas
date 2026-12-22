@@ -23,8 +23,15 @@ type Config struct {
 	SMTPPort           int
 	MailFrom           string
 	LogLevel           slog.Level
-	MFAEncryptionKey   []byte // 32 bytes; encrypts TOTP secrets at rest (add-mfa design D3)
+	// mfaKey (32 bytes) encrypts TOTP secrets at rest (add-mfa design D3). Read it
+	// through MFAKey: only the commands that use it need it, so migrate runs without it.
+	mfaKey    []byte
+	mfaKeyErr error
 }
+
+// MFAKey returns MFA_ENCRYPTION_KEY, or why it is missing or invalid. Commands that read or
+// write TOTP secrets (serve, seed, org create) must refuse to run without it.
+func (c Config) MFAKey() ([]byte, error) { return c.mfaKey, c.mfaKeyErr }
 
 func Load() (Config, error) {
 	loadDotEnv()
@@ -48,11 +55,7 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("LOG_LEVEL: %w", err)
 	}
 
-	key, err := ParseMFAKey(os.Getenv("MFA_ENCRYPTION_KEY"))
-	if err != nil {
-		return Config{}, err
-	}
-	c.MFAEncryptionKey = key
+	c.mfaKey, c.mfaKeyErr = ParseMFAKey(os.Getenv("MFA_ENCRYPTION_KEY"))
 	return c, nil
 }
 

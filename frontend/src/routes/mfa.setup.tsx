@@ -51,8 +51,9 @@ function MfaSetupPage() {
 const codeSchema = z.object({
   code: z
     .string()
-    .trim()
-    .regex(/^\d{6}$/, "Enter the 6-digit code from your app"),
+    // Apps often show the code as "123 456".
+    .transform((s) => s.replace(/\s/g, ""))
+    .pipe(z.string().regex(/^\d{6}$/, "Enter the 6-digit code from your app")),
 });
 
 function ScanAndConfirm({ onDone }: { onDone: (d: Done) => void }) {

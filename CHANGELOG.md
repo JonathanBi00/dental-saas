@@ -20,6 +20,7 @@ Every PR adds a line under **Unreleased**, in the matching group: Added, Changed
 - Upgraded Postgres from 17 to 19 (dev, test and testcontainers). The data volume now mounts at `/var/lib/postgresql`. **Existing dev databases don't carry over:** run `docker compose down`, `docker volume rm dental-saas_pgdata`, `task up`, `task migrate` and `task seed`.
 
 ### Security
+- Wrong MFA codes count towards the per-email sign-in lockout (5 failures in 15 minutes, passwords and codes together), and a correct password no longer resets that count: only completing MFA does. Without this, re-entering a known password gave unlimited code guesses.
 - Pinned the Go toolchain to 1.26.11. Go 1.26.2 had 29 known standard library vulnerabilities reachable from our code.
 
 ## 2026-11-24

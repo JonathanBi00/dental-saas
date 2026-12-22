@@ -32,10 +32,14 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   const { redirect, step } = Route.useSearch();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   // Shown on the password step after the code step gave up (too many codes, or timed out).
   const [restartReason, setRestartReason] = useState<string>();
 
   const restart = (reason: string) => {
+    // The pending session is gone (revoked, expired or signed out): drop it from the cache, or
+    // the app's route guards would keep sending the user back to the code step.
+    queryClient.clear();
     setRestartReason(reason);
     void navigate({ to: "/login", search: { redirect }, replace: true });
   };

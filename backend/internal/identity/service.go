@@ -233,8 +233,16 @@ func (s *Service) pendingPrincipal(ctx context.Context, tx *db.Tx, sess store.Se
 	if err != nil {
 		return access.Principal{}, err
 	}
+	state := sess.MfaState
+	if state == MFASetupRequired {
+		// MFA may have been set up since, from another session (another tab or device): this
+		// one then needs the code, not a setup that would refuse it.
+		if state, err = s.mfaStateFor(ctx, tx, sess.UserID); err != nil {
+			return access.Principal{}, err
+		}
+	}
 	p := access.Principal{
-		SessionID: sess.ID, UserID: user.ID, Email: user.Email, Name: user.Name, MFAPending: sess.MfaState,
+		SessionID: sess.ID, UserID: user.ID, Email: user.Email, Name: user.Name, MFAPending: state,
 	}
 	if sess.ActiveOrgID != nil {
 		p.PendingOrgID = *sess.ActiveOrgID
@@ -323,7 +331,7 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, er
 		if err != nil && !db.IsNoRows(err) {
 			return err
 		}
-		if hasAttempt && attempt.LockedUntil != nil && now.Before(*attempt.LockedUntil) {
+		if signInLocked(attempt, hasAttempt, now) {
 			outcome = apperr.TooManyRequests("Too many failed sign-in attempts. Try again later.")
 			return nil
 		}
@@ -347,11 +355,9 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, er
 			return s.recordFailedLogin(ctx, tx, email, user, attempt, hasAttempt, now)
 		}
 
-		if hasAttempt {
-			if err := tx.DeleteLoginAttempt(ctx, email); err != nil {
-				return err
-			}
-		}
+		// A correct password doesn't clear the failure count: sign in isn't complete until the
+		// second factor, and wrong codes count against the same limit (VerifyMFA). Clearing it
+		// here would let someone with the password re-enter it for unlimited code guesses.
 		if err := tx.SetUser(ctx, user.ID); err != nil {
 			return err
 		}
@@ -381,18 +387,8 @@ var errBadCredentials = apperr.Unauthorized("Incorrect email or password.")
 
 func (s *Service) recordFailedLogin(ctx context.Context, tx *db.Tx, email string, user *userRecord,
 	attempt store.LoginAttempt, hasAttempt bool, now time.Time) error {
-	failures, windowStart := int32(1), now
-	if hasAttempt && now.Sub(attempt.WindowStartedAt) < failureWindow {
-		failures, windowStart = attempt.Failures+1, attempt.WindowStartedAt
-	}
-	var lockedUntil *time.Time
-	if failures >= maxFailedLogins {
-		t := now.Add(lockoutDuration)
-		lockedUntil = &t
-	}
-	if err := tx.UpsertLoginAttempt(ctx, store.UpsertLoginAttemptParams{
-		Email: email, Failures: failures, WindowStartedAt: windowStart, LockedUntil: lockedUntil,
-	}); err != nil {
+	_, lockedUntil, err := countSignInFailure(ctx, tx, email, attempt, hasAttempt, now)
+	if err != nil {
 		return err
 	}
 
@@ -409,6 +405,31 @@ func (s *Service) recordFailedLogin(ctx context.Context, tx *db.Tx, email string
 		return audit.Record(ctx, tx, ev)
 	}
 	return nil
+}
+
+// countSignInFailure adds one failure (a wrong password or a wrong second-factor code) to the
+// per-email count, locking the email once it reaches maxFailedLogins within failureWindow.
+// It returns the new count and, if this failure locked the email, until when.
+func countSignInFailure(ctx context.Context, tx *db.Tx, email string,
+	attempt store.LoginAttempt, hasAttempt bool, now time.Time) (int32, *time.Time, error) {
+	failures, windowStart := int32(1), now
+	if hasAttempt && now.Sub(attempt.WindowStartedAt) < failureWindow {
+		failures, windowStart = attempt.Failures+1, attempt.WindowStartedAt
+	}
+	var lockedUntil *time.Time
+	if failures >= maxFailedLogins {
+		t := now.Add(lockoutDuration)
+		lockedUntil = &t
+	}
+	err := tx.UpsertLoginAttempt(ctx, store.UpsertLoginAttemptParams{
+		Email: email, Failures: failures, WindowStartedAt: windowStart, LockedUntil: lockedUntil,
+	})
+	return failures, lockedUntil, err
+}
+
+// signInLocked reports whether the email is locked out at now.
+func signInLocked(attempt store.LoginAttempt, hasAttempt bool, now time.Time) bool {
+	return hasAttempt && attempt.LockedUntil != nil && now.Before(*attempt.LockedUntil)
 }
 
 // soleActiveOrganisation returns the user's organisation if they have exactly one usable membership.

@@ -81,6 +81,13 @@ func TestCompleteMFASetup(t *testing.T) {
 	}
 	h.setAuthenticator(owner.UserID, setup.Secret)
 
+	// Starting again (a reload, or another tab) shows the same secret, so the scanned app still works.
+	var again gen.MfaSetup
+	expect(t, c.post("/api/v1/auth/mfa/setup", nil), http.StatusOK, &again)
+	if again.Secret != setup.Secret {
+		t.Error("a second setup call replaced the unconfirmed secret")
+	}
+
 	var done gen.MfaSetupComplete
 	r := c.post("/api/v1/auth/mfa/setup/confirm", map[string]string{"code": h.code(t, owner.UserID)})
 	expect(t, r, http.StatusOK, &done)
@@ -107,6 +114,31 @@ func TestCompleteMFASetup(t *testing.T) {
 		t.Errorf("auth.mfa_enabled entries = %d, want 1", n)
 	}
 	testdb.AssertAudited(t, h.env.Pool, org, "auth.mfa_enabled", &owner.UserID)
+}
+
+// A second pending session started before setup was finished elsewhere asks for a code
+// instead of a setup it can no longer do.
+func TestSetupFinishedInAnotherSession(t *testing.T) {
+	h := newHarness(t)
+	org := testdb.CreateOrg(t, h.env.Pool, "Two Devices Org")
+	owner := testdb.CreateMember(t, h.env.Pool, org, access.RoleOwner)
+
+	laptop, phone := h.client(), h.client()
+	laptop.loginPassword(t, owner.Email, testdb.Password)
+	phone.loginPassword(t, owner.Email, testdb.Password)
+
+	var setup gen.MfaSetup
+	expect(t, phone.post("/api/v1/auth/mfa/setup", nil), http.StatusOK, &setup)
+	h.setAuthenticator(owner.UserID, setup.Secret)
+	expect(t, phone.post("/api/v1/auth/mfa/setup/confirm", map[string]string{"code": h.code(t, owner.UserID)}), http.StatusOK, nil)
+
+	var s gen.SessionInfo
+	expect(t, laptop.get("/api/v1/auth/session"), http.StatusOK, &s)
+	if s.MfaStatus != gen.VerificationRequired {
+		t.Fatalf("laptop mfa_status = %q, want verification_required", s.MfaStatus)
+	}
+	expect(t, laptop.verify(h.code(t, owner.UserID)), http.StatusOK, nil)
+	expect(t, laptop.get("/api/v1/patients"), http.StatusOK, nil)
 }
 
 // user-auth spec "Wrong code during setup".
@@ -217,10 +249,10 @@ func TestTooManyWrongCodes(t *testing.T) {
 
 	// The session is revoked: even the right code can't finish it.
 	expectProblem(t, h.withSessionCookie(token).verify(good), http.StatusUnauthorized, "unauthorized")
-	// Signing in again with the password works.
-	c2 := h.client()
-	c2.loginPassword(t, owner.Email, testdb.Password)
-	expect(t, c2.verify(good), http.StatusOK, nil)
+	// The wrong codes count against the email's sign-in limit too, so signing in again (which
+	// would otherwise buy 5 more guesses) is locked out like 5 wrong passwords.
+	r = h.client().post("/api/v1/auth/login", map[string]string{"email": owner.Email, "password": testdb.Password})
+	expect(t, r, http.StatusTooManyRequests, nil)
 
 	if n := h.countTargetAudit(t, "auth.mfa_failed", owner.UserID); n != 5 {
 		t.Errorf("auth.mfa_failed entries = %d, want 5", n)
@@ -237,6 +269,46 @@ func TestTooManyWrongCodes(t *testing.T) {
 		if strings.Contains(d, good) || strings.Contains(d, wrongCode(good)) {
 			t.Errorf("audit entry contains a code: %s", d)
 		}
+	}
+}
+
+// Signing in again with the password doesn't reset the code limit: guesses spread over several
+// pending sessions still lock the email after 5. A correct code clears the count.
+func TestWrongCodesCountAcrossSessions(t *testing.T) {
+	h := newHarness(t)
+	org := testdb.CreateOrg(t, h.env.Pool, "Spread Codes Org")
+	owner := testdb.CreateMember(t, h.env.Pool, org, access.RoleOwner)
+	h.enableMFA(t, owner.UserID)
+	good := h.code(t, owner.UserID)
+
+	// 3 wrong codes, then the right one: sign in completes and the count is cleared.
+	c := h.client()
+	c.loginPassword(t, owner.Email, testdb.Password)
+	for range 3 {
+		c.verify(wrongCode(good))
+	}
+	expect(t, c.verify(good), http.StatusOK, nil)
+
+	// 2 + 2 wrong codes over two fresh sign-ins: the 4th overall leaves 1 attempt.
+	for want := range []int{0, 1} {
+		c := h.client()
+		c.loginPassword(t, owner.Email, testdb.Password)
+		c.verify(wrongCode(good))
+		r := c.verify(wrongCode(good))
+		if got, w := attemptsRemaining(t, r), 3-2*want; got != w {
+			t.Fatalf("round %d: attempts_remaining = %d, want %d", want, got, w)
+		}
+	}
+	// A third sign-in still works (4 failures), but its first wrong code is the 5th: revoked.
+	c = h.client()
+	c.loginPassword(t, owner.Email, testdb.Password)
+	if got := attemptsRemaining(t, c.verify(wrongCode(good))); got != 0 {
+		t.Fatalf("5th wrong code overall: attempts_remaining = %d, want 0", got)
+	}
+	r := h.client().post("/api/v1/auth/login", map[string]string{"email": owner.Email, "password": testdb.Password})
+	expect(t, r, http.StatusTooManyRequests, nil)
+	if n := h.countTargetAudit(t, "auth.locked_out", owner.UserID); n != 1 {
+		t.Errorf("auth.locked_out entries = %d, want 1", n)
 	}
 }
 

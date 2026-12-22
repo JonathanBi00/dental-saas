@@ -41,6 +41,10 @@ export function downloadRecoveryCodes(codes: string[], email: string) {
   const a = document.createElement("a");
   a.href = url;
   a.download = "dental-saas-recovery-codes.txt";
+  // In the document while clicked, and the URL revoked only once the browser has started the
+  // download: some browsers start it asynchronously and fail if the URL is already gone.
+  document.body.append(a);
   a.click();
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

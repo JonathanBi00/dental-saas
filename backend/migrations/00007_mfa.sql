@@ -49,6 +49,10 @@ ALTER TABLE sessions
 -- Nobody keeps a session that was created before MFA existed.
 UPDATE sessions SET revoked_at = now() WHERE revoked_at IS NULL;
 
+-- The default only filled the existing (now revoked) rows. Without it, a new way of creating
+-- sessions must choose a state, so it can't skip MFA by leaving the column out.
+ALTER TABLE sessions ALTER COLUMN mfa_state DROP DEFAULT;
+
 -- +goose Down
 ALTER TABLE sessions DROP COLUMN mfa_failures, DROP COLUMN mfa_state;
 DROP TABLE mfa_recovery_codes;
