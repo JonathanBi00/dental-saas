@@ -53,6 +53,22 @@ func TestLoginSetsCookieAndReturnsSession(t *testing.T) {
 	if s.User.Id != owner.UserID || s.User.Email != owner.Email {
 		t.Errorf("user = %+v", s.User)
 	}
+
+	// user-auth spec "User without MFA signs in": the password alone gives a pending session
+	// that reveals nothing about the user's organisations.
+	if s.MfaStatus != gen.SetupRequired {
+		t.Errorf("mfa_status = %q, want setup_required", s.MfaStatus)
+	}
+	if len(s.Memberships) != 0 || s.ActiveOrganisationId != nil || s.Role != nil || len(s.Permissions) != 0 {
+		t.Errorf("pending session reveals organisation data: %+v", s)
+	}
+
+	// Once the second factor is done, the session is complete.
+	c.completeMFA(t)
+	s = c.session(t)
+	if s.MfaStatus != gen.Verified {
+		t.Errorf("mfa_status after MFA = %q, want verified", s.MfaStatus)
+	}
 	if len(s.Memberships) != 1 || s.Memberships[0].OrganisationId != org || s.Memberships[0].Role != "owner" {
 		t.Errorf("memberships = %+v", s.Memberships)
 	}
@@ -70,11 +86,6 @@ func TestLoginSetsCookieAndReturnsSession(t *testing.T) {
 		t.Errorf("accessible locations = %v, want [%s]", s.AccessibleLocationIds, loc)
 	}
 
-	// GET /auth/session returns the same thing on a later request.
-	again := c.session(t)
-	if again.User.Id != s.User.Id || again.ActiveOrganisationId == nil || *again.ActiveOrganisationId != org {
-		t.Errorf("GET /auth/session = %+v", again)
-	}
 	testdb.AssertAudited(t, h.env.Pool, org, "auth.login_succeeded", &owner.UserID)
 
 	// The email is matched case-insensitively and surrounding whitespace is ignored.

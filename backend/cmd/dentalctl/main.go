@@ -33,7 +33,9 @@ const usage = `dentalctl - Dental SaaS server and operator tool
 Usage:
   dentalctl serve                                   Run the HTTP API
   dentalctl migrate [up|down|reset|status]          Run database migrations (default: up)
-  dentalctl seed                                    Create demo data (idempotent)
+  dentalctl seed                                    Create demo data (idempotent; localhost only)
+  dentalctl mfa reset EMAIL                         Clear a user's MFA and sign them out everywhere
+  dentalctl mfa code EMAIL                          Print the current code for a demo user (localhost only)
   dentalctl org create --name NAME --owner-email EMAIL [--abn ABN]
                                                     Create an organisation and invite its owner
 
@@ -76,7 +78,13 @@ func run(args []string) error {
 			return err
 		}
 		defer pool.Close()
-		return seed.Run(ctx, pool, os.Stdout)
+		key, err := cfg.MFAKey()
+		if err != nil {
+			return err
+		}
+		return seed.Run(ctx, pool, cfg.AppOrigin, key, os.Stdout)
+	case "mfa":
+		return mfaCommand(ctx, cfg, args[1:])
 	case "org":
 		if len(args) < 2 || args[1] != "create" {
 			return errors.New("usage: dentalctl org create --name NAME --owner-email EMAIL [--abn ABN]")
@@ -89,6 +97,10 @@ func run(args []string) error {
 }
 
 func serve(ctx context.Context, cfg config.Config) error {
+	key, err := cfg.MFAKey()
+	if err != nil {
+		return err
+	}
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
@@ -96,9 +108,13 @@ func serve(ctx context.Context, cfg config.Config) error {
 	defer pool.Close()
 
 	sender := mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.MailFrom}
+	ident, err := identity.New(pool, sender, cfg.AppOrigin, key)
+	if err != nil {
+		return err
+	}
 	handler := api.NewHandler(api.Deps{
 		DB:             pool,
-		Identity:       identity.New(pool, sender, cfg.AppOrigin),
+		Identity:       ident,
 		Tenancy:        tenancy.New(pool),
 		Members:        &access.MemberService{DB: pool},
 		Audit:          &auditlog.Service{DB: pool},
@@ -151,6 +167,10 @@ func orgCreate(ctx context.Context, cfg config.Config, args []string) error {
 		fs.Usage()
 		return errors.New("--name and --owner-email are required")
 	}
+	key, err := cfg.MFAKey()
+	if err != nil {
+		return err
+	}
 
 	pool, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
@@ -162,7 +182,10 @@ func orgCreate(ctx context.Context, cfg config.Config, args []string) error {
 	if err != nil {
 		return err
 	}
-	ids := identity.New(pool, mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.MailFrom}, cfg.AppOrigin)
+	ids, err := identity.New(pool, mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, From: cfg.MailFrom}, cfg.AppOrigin, key)
+	if err != nil {
+		return err
+	}
 	_, token, err := ids.CreateOwnerInvitation(ctx, org.ID, *owner)
 	if err != nil {
 		return fmt.Errorf("organisation %s created, but inviting the owner failed: %w", org.ID, err)
@@ -171,4 +194,40 @@ func orgCreate(ctx context.Context, cfg config.Config, args []string) error {
 	fmt.Printf("Owner invitation emailed to %s\n", *owner)
 	fmt.Printf("Invitation link: %s\n", ids.InvitationLink(token))
 	return nil
+}
+
+const mfaUsage = "usage: dentalctl mfa reset EMAIL | dentalctl mfa code EMAIL"
+
+// mfaCommand runs the operator MFA commands (add-mfa design D6).
+func mfaCommand(ctx context.Context, cfg config.Config, args []string) error {
+	if len(args) != 2 {
+		return errors.New(mfaUsage)
+	}
+	email := args[1]
+	switch args[0] {
+	case "code":
+		code, err := seed.DemoCode(cfg.AppOrigin, email, time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Println(code)
+		return nil
+	case "reset":
+		// The owner connection, as for migrations: an operator action, not an API request.
+		pool, err := db.Open(ctx, cfg.MigrateDatabaseURL)
+		if err != nil {
+			return err
+		}
+		defer pool.Close()
+		if _, err := identity.ResetMFA(ctx, pool, email, time.Now()); err != nil {
+			if errors.Is(err, identity.ErrNoSuchUser) {
+				return fmt.Errorf("%s: %w", email, err)
+			}
+			return err
+		}
+		fmt.Printf("Reset MFA for %s: their sessions are revoked and they will set MFA up again at next sign-in.\n", email)
+		return nil
+	default:
+		return errors.New(mfaUsage)
+	}
 }

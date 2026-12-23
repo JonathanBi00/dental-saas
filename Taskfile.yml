@@ -60,6 +60,18 @@ tasks:
     cmds:
       - go run ./cmd/dentalctl seed
 
+  mfa:code:
+    desc: "Print the current authenticator code for a demo user, e.g. `task mfa:code -- owner@demo.local`"
+    dir: backend
+    cmds:
+      - go run ./cmd/dentalctl mfa code {{.CLI_ARGS}}
+
+  mfa:reset:
+    desc: "Clear a user's MFA and revoke their sessions, e.g. `task mfa:reset -- frontdesk@demo.local`"
+    dir: backend
+    cmds:
+      - go run ./cmd/dentalctl mfa reset {{.CLI_ARGS}}
+
   dev:
     desc: Run the API on :8080 and the web app on :5173 (Ctrl+C stops both)
     deps: [dev:api, dev:web]

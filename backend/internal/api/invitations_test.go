@@ -102,6 +102,13 @@ func TestInviteAndAcceptAsNewUser(t *testing.T) {
 	if s.User.Email != email || s.User.Name != "Nina New" {
 		t.Errorf("user = %+v", s.User)
 	}
+	// user-auth spec "Accept an invitation as a new user": a pending session that must set up MFA.
+	if s.MfaStatus != gen.SetupRequired || len(s.Memberships) != 0 || s.ActiveOrganisationId != nil {
+		t.Errorf("after accept = %+v, want a pending session needing MFA setup", s)
+	}
+	expectProblem(t, anon.get("/api/v1/locations"), http.StatusUnauthorized, "mfa-required")
+	anon.completeMFA(t)
+	s = anon.session(t)
 	if s.ActiveOrganisationId == nil || *s.ActiveOrganisationId != org || s.Role == nil || *s.Role != "front_desk" {
 		t.Errorf("session = %+v", s)
 	}
@@ -164,8 +171,15 @@ func TestAcceptInvitationAsExistingUser(t *testing.T) {
 		t.Errorf("pending after wrong password = %v, want [%s]", got, inv.Id)
 	}
 
+	// user-auth spec "Accept an invitation as an existing user with MFA".
+	h.enableMFA(t, existing.UserID)
 	var s gen.SessionInfo
 	expect(t, anon.post(acceptPath(token), map[string]any{"password": testdb.Password}), http.StatusOK, &s)
+	if s.MfaStatus != gen.VerificationRequired || len(s.Memberships) != 0 {
+		t.Errorf("after accept = %+v, want a pending session needing a code", s)
+	}
+	anon.completeMFA(t)
+	s = anon.session(t)
 	if s.User.Id != existing.UserID {
 		t.Fatalf("accepted as user %s, want the existing account %s", s.User.Id, existing.UserID)
 	}

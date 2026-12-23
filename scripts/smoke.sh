@@ -1,7 +1,8 @@
 #!/bin/bash
 # End-to-end smoke test against the dev Docker services (`task up`).
 # Builds dentalctl, checks migrations go up, fully down and up again, seeds twice to
-# prove it's idempotent, then starts the API and signs in as the demo users.
+# prove it's idempotent, then starts the API and signs in as the demo users (password, then
+# an authenticator code from `dentalctl mfa code`).
 # Used by CI; safe to run locally, but it resets the dev database.
 set -euo pipefail
 
@@ -13,6 +14,8 @@ export HTTP_ADDR="${HTTP_ADDR:-127.0.0.1:8080}"
 export APP_ORIGIN="${APP_ORIGIN:-http://localhost:5173}"
 export SMTP_HOST="${SMTP_HOST:-localhost}" SMTP_PORT="${SMTP_PORT:-1025}"
 export MAIL_FROM="${MAIL_FROM:-Dental SaaS <no-reply@dental.local>}"
+# The dev-only key from .env.example (read, not copied, so it lives in one place).
+export MFA_ENCRYPTION_KEY="${MFA_ENCRYPTION_KEY:-$(sed -n 's/^MFA_ENCRYPTION_KEY=//p' ../.env.example)}"
 
 api="http://${HTTP_ADDR}"
 work="$(mktemp -d)"
@@ -58,12 +61,19 @@ curl -fsS "$api/healthz" >/dev/null || fail "/healthz never became healthy"
 spec=$(curl -fsS "$api/api/v1/openapi.yaml") || fail "OpenAPI spec not served"
 grep -q '^openapi:' <<<"$spec" || fail "OpenAPI spec looks wrong"
 
-# login EMAIL: signs in and stores the session cookie in $jar
+# login EMAIL: signs in (password, then an MFA code) and stores the session cookie in $jar
 login() {
-  local code
+  local code totp
   code=$(curl -sS -o /dev/null -w '%{http_code}' -c "$jar" -H 'Content-Type: application/json' \
     -d "{\"email\":\"$1\",\"password\":\"demo-password-123\"}" "$api/api/v1/auth/login")
   [ "$code" = 200 ] || fail "login as $1 returned $code"
+  # The password alone gives a pending session that can't reach practice data.
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" "$api/api/v1/locations")
+  [ "$code" = 401 ] || fail "pending session for $1 got $code from /locations, want 401"
+  totp=$("$bin" mfa code "$1") || fail "mfa code for $1 failed"
+  code=$(curl -sS -o /dev/null -w '%{http_code}' -b "$jar" -c "$jar" -H 'Content-Type: application/json' \
+    -d "{\"code\":\"$totp\"}" "$api/api/v1/auth/mfa/verify")
+  [ "$code" = 200 ] || fail "MFA verify as $1 returned $code"
 }
 
 # location_count: number of locations visible to the signed-in user

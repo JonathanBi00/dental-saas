@@ -8,8 +8,8 @@ import { createQueryClient } from "@/lib/query";
 import { routeTree } from "./routeTree.gen";
 import "./index.css";
 
-// Any 401 from the API (expired or revoked session) returns the user to sign in.
-const queryClient = createQueryClient({ onUnauthorized: () => redirectToLogin(router) });
+// Any 401 from the API returns the user to sign in, or to the MFA step a pending session needs.
+const queryClient = createQueryClient({ onUnauthorized: (err) => redirectToLogin(router, err) });
 
 const router = createRouter({ routeTree, context: { queryClient }, defaultPreload: "intent" });
 

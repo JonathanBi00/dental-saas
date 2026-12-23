@@ -33,6 +33,9 @@ import (
 	"dentalsaas/migrations"
 )
 
+// MFAKey is the fixed MFA_ENCRYPTION_KEY for tests (32 bytes). Test-only.
+var MFAKey = []byte("test-mfa-key-0123456789abcdefghi")
+
 type Env struct {
 	AppURL   string
 	OwnerURL string

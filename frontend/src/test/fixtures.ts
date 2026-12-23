@@ -13,6 +13,7 @@ const membership = {
 } as const;
 
 export const ownerSession: Session = {
+  mfa_status: "verified",
   user: { id: "0190a000-0000-7000-8000-0000000000u1", email: "owner@demo.local", name: "Olivia Owner" },
   memberships: [{ ...membership, role: "owner" }],
   active_organisation_id: ORG_ID,
@@ -23,6 +24,7 @@ export const ownerSession: Session = {
 };
 
 export const frontDeskSession: Session = {
+  mfa_status: "verified",
   user: { id: "0190a000-0000-7000-8000-0000000000u2", email: "frontdesk@demo.local", name: "Frank Desk" },
   memberships: [{ ...membership, role: "front_desk" }],
   active_organisation_id: ORG_ID,
@@ -57,6 +59,7 @@ export const parramatta = location(PARRAMATTA_ID, "Parramatta");
 export const page = <T>(items: T[]) => ({ status: 200, body: { items, next_cursor: null } });
 
 export const practitionerSession: Session = {
+  mfa_status: "verified",
   user: { id: "0190a000-0000-7000-8000-0000000000u3", email: "dentist@demo.local", name: "Pat Practitioner" },
   memberships: [{ ...membership, role: "practitioner" }],
   active_organisation_id: ORG_ID,

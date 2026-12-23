@@ -5,6 +5,7 @@ package config
 
 import (
 	"bufio"
+	"encoding/base64"
 	"fmt"
 	"log/slog"
 	"os"
@@ -22,7 +23,15 @@ type Config struct {
 	SMTPPort           int
 	MailFrom           string
 	LogLevel           slog.Level
+	// mfaKey (32 bytes) encrypts TOTP secrets at rest (add-mfa design D3). Read it
+	// through MFAKey: only the commands that use it need it, so migrate runs without it.
+	mfaKey    []byte
+	mfaKeyErr error
 }
+
+// MFAKey returns MFA_ENCRYPTION_KEY, or why it is missing or invalid. Commands that read or
+// write TOTP secrets (serve, seed, org create) must refuse to run without it.
+func (c Config) MFAKey() ([]byte, error) { return c.mfaKey, c.mfaKeyErr }
 
 func Load() (Config, error) {
 	loadDotEnv()
@@ -45,7 +54,25 @@ func Load() (Config, error) {
 	if err := c.LogLevel.UnmarshalText([]byte(env("LOG_LEVEL", "info"))); err != nil {
 		return Config{}, fmt.Errorf("LOG_LEVEL: %w", err)
 	}
+
+	c.mfaKey, c.mfaKeyErr = ParseMFAKey(os.Getenv("MFA_ENCRYPTION_KEY"))
 	return c, nil
+}
+
+// ParseMFAKey decodes MFA_ENCRYPTION_KEY. There is deliberately no default: without the key,
+// stored TOTP secrets can't be read, so starting without it would lock every user out.
+func ParseMFAKey(v string) ([]byte, error) {
+	if v == "" {
+		return nil, fmt.Errorf("MFA_ENCRYPTION_KEY is not set: it must be 32 random bytes, base64-encoded")
+	}
+	key, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		return nil, fmt.Errorf("MFA_ENCRYPTION_KEY is not valid base64: %w", err)
+	}
+	if len(key) != 32 {
+		return nil, fmt.Errorf("MFA_ENCRYPTION_KEY must decode to 32 bytes, got %d", len(key))
+	}
+	return key, nil
 }
 
 func env(key, def string) string {

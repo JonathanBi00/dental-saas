@@ -10,6 +10,7 @@ import { AuthLayout } from "@/components/auth-layout";
 import { FormField } from "@/components/form-field";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { nextStepFor } from "@/lib/auth";
 import { MIN_PASSWORD_LENGTH, newPasswordForm, setServerErrors } from "@/lib/forms";
 import { ROLE_LABELS } from "@/lib/roles";
 import { sessionQuery, type Session } from "@/lib/session";
@@ -67,7 +68,8 @@ function AcceptInvitePage() {
   );
 }
 
-/** Signs in with the new session and opens the app. */
+/** Starts the new (pending) session and goes to its MFA step: setup for a new account, a code
+ * for an existing account that has MFA. */
 function useAccept(token: string) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -77,7 +79,7 @@ function useAccept(token: string) {
     onSuccess: async (session: Session) => {
       queryClient.clear();
       queryClient.setQueryData(sessionQuery.queryKey, session);
-      await navigate({ to: "/", replace: true });
+      await navigate({ ...nextStepFor(session.mfa_status), replace: true });
     },
   };
 }
